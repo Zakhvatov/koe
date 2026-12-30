@@ -1730,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "koe-app"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "cosmic-text",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "koe-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1778,7 +1778,7 @@ dependencies = [
 
 [[package]]
 name = "koe-platform"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "arboard",
