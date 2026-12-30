@@ -1,0 +1,136 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  version:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - id: plan
+        run: npm run release:plan
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build:
+    needs: version
+    if: ${{ !cancelled() && (needs.version.result == 'success' || github.event_name == 'pull_request') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, artifact: windows-x64 }
+          - { os: macos-15, artifact: macos }
+          - { os: ubuntu-24.04, artifact: linux-x64 }
+          - { os: ubuntu-24.04-arm, artifact: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+      ARTIFACT: ${{ matrix.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxkbcommon-dev libfontconfig1-dev
+      - run: rustup default stable
+      - name: Set package and executable version
+        shell: bash
+        run: |
+          version=$(node scripts/version.mjs "$RELEASE_VERSION")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p release
+      - run: npm test
+      - run: cargo test --workspace --locked --lib
+      - run: cargo test --workspace --locked
+        env:
+          KOE_MODELS_DIR: ${{ runner.temp }}/koe-models
+      - run: cargo build --release --locked
+      - if: runner.os == 'Windows'
+        run: ./scripts/setup-nsis.ps1
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($name in 'koe', 'koe-ctl') {
+            $file = Get-Item "target/release/$name.exe"
+            if ($file.VersionInfo.ProductVersion -ne $env:VERSION) { throw "Wrong version in $name" }
+            $bytes = [IO.File]::ReadAllBytes($file.FullName)
+            $subsystem = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 60) + 92)
+            if ($subsystem -ne $(if ($name -eq 'koe') { 2 } else { 3 })) { throw "Wrong subsystem in $name" }
+          }
+          makensis "/DVERSION=$env:VERSION" packaging/windows/koe.nsi
+          if ($LASTEXITCODE) { throw 'NSIS failed' }
+          Compress-Archive -Path target/release/koe.exe,target/release/koe-ctl.exe,LICENSE,crates/koe-app/assets/fonts/*OFL.txt -DestinationPath "release/Koe-$env:VERSION-windows-x64.zip"
+      - name: Build Apple Silicon and Intel images
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          bash packaging/macos/make-dmg.sh "$VERSION" arm64 target/release
+          rustup target add x86_64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          bash packaging/macos/make-dmg.sh "$VERSION" x64 target/x86_64-apple-darwin/release
+      - if: runner.os == 'Linux'
+        run: |
+          cp LICENSE crates/koe-app/assets/fonts/*OFL.txt target/release/
+          tar -czf "release/Koe-$VERSION-$ARTIFACT.tar.gz" -C target/release koe koe-ctl LICENSE OFL.txt JetBrainsMono-OFL.txt
+          tar -tzf "release/Koe-$VERSION-$ARTIFACT.tar.gz"
+          if [[ "$ARTIFACT" == linux-x64 ]]; then bash packaging/linux/make-deb.sh "$VERSION"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: [version, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.version.outputs.version != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publish version, changelog and installers
+        run: npm run release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}

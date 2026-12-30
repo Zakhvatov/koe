@@ -1,0 +1,98 @@
+use serde_json::{json, Value};
+use std::process::Command;
+
+fn run(dir: &tempfile::TempDir, args: &[&str], ok: bool) -> Value {
+    #[cfg(windows)]
+    let addr = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .to_string();
+    #[cfg(unix)]
+    let addr = dir.path().join("test.sock");
+    let output = Command::new(env!("CARGO_BIN_EXE_koe-ctl"))
+        .env("KOE_CONFIG_DIR", dir.path())
+        .env("KOE_IPC_ADDR", addr)
+        .args(args)
+        .arg("--json")
+        .output()
+        .unwrap();
+    let value: Value =
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
+    assert_eq!(
+        output.status.code(),
+        Some(if ok { 0 } else { 1 }),
+        "{args:?} {value}"
+    );
+    assert_eq!(value["ok"], ok, "{args:?} {value}");
+    if !ok {
+        assert!(value["error"].is_string())
+    }
+    value
+}
+#[test]
+fn config_and_vocab() {
+    let tmp = tempfile::tempdir().unwrap();
+    let call = |args: &[&str]| run(&tmp, args, true);
+    call(&["config", "set", "language", "en"]);
+    assert_eq!(call(&["config", "get", "language"])["value"], "en");
+    run(&tmp, &["config", "set", "threads", "9"], false);
+    call(&["config", "set", "history_hotkey", "off"]);
+    assert!(call(&["config", "get", "history_hotkey"])["value"].is_null());
+    call(&["config", "reset"]);
+    assert_eq!(call(&["config", "get", "language"])["value"], "ru");
+    call(&["vocab", "add", "GitLab", "MCP", "MCP"]);
+    assert_eq!(call(&["vocab", "list"])["terms"], json!(["GitLab", "MCP"]));
+    assert_eq!(
+        call(&["vocab", "remove", "GitLab"])["terms"],
+        json!(["MCP"])
+    );
+}
+#[test]
+fn transcribe_history() {
+    let tmp = tempfile::tempdir().unwrap();
+    let call = |args: &[&str]| run(&tmp, args, true);
+    let p = koe_core::config::Paths::new(None, None).unwrap();
+    koe_core::models::ensure_models(&p.models, |_, _, _| {}).unwrap();
+    let wav = concat!(env!("CARGO_MANIFEST_DIR"), "/../koe-core/tests/speech.wav");
+    let out = call(&["transcribe", wav, "--lang", "en", "--save"]);
+    assert!(out["text"].as_str().unwrap().contains("brown fox"));
+    assert!(out["words"][0]["start"].is_number());
+    let id = out["history_id"].to_string();
+    let file = call(&["history", "show", &id])["wav_path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(std::path::Path::new(&file).exists());
+    assert_eq!(
+        call(&["history", "list", "--query", "fox", "--status", "ok", "--limit", "1"])["entries"]
+            [0]["id"],
+        out["history_id"]
+    );
+    call(&["history", "rerun", &id, "--lang", "en"]);
+    call(&["history", "delete", &id]);
+    assert!(!std::path::Path::new(&file).exists());
+    assert_eq!(call(&["history", "list"])["entries"], json!([]));
+}
+
+#[test]
+fn help_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    let schema = run(&dir, &["help"], true);
+    assert_eq!(schema, run(&dir, &["--help-json"], true));
+    assert_eq!(
+        schema["config_keys"],
+        run(&dir, &["config", "keys"], true)["keys"]
+    );
+    for cmd in schema["commands"].as_array().unwrap() {
+        let name = cmd["name"].as_str().unwrap();
+        assert_eq!(run(&dir, &["help", name], true)["commands"], json!([cmd]));
+        assert_eq!(run(&dir, &[name, "--help"], true)["commands"], json!([cmd]));
+    }
+    assert_eq!(
+        run(&dir, &["help", "record", "stop"], true)["commands"][0]["subcommands"][0]["flags"][1]
+            ["default"],
+        30
+    );
+    run(&dir, &["help", "missing"], false);
+}

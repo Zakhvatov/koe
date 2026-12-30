@@ -1,0 +1,13 @@
+/target
+/.tmp
+*.png
+*.wav
+!crates/koe-core/tests/speech.wav
+*.tmp
+*.onnx
+*.tzf
+*.tpar
+!docs/assets/*.png
+!crates/koe-app/assets/icon-64.png
+/node_modules
+/release
