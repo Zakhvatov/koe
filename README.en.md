@@ -21,6 +21,8 @@
 
 Focus a text field, hold **Right Alt** (**Right Option** on Mac) and speak. Release to paste. TinyASR runs on the CPU with **0 MB VRAM**. Once the models are downloaded, dictation works offline.
 
+For optional text editing, open the polishing tab, download Qwen3-4B or T-lite-it-2.1 and enable automatic polishing. Koe installs llama.cpp, starts the model on GPU or CPU on demand and unloads it after five idle minutes by default. History retains the original transcript when enabled. Run `koe-ctl help polish` for CLI options.
+
 ## Features
 
 | | |

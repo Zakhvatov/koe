@@ -52,9 +52,10 @@ pub enum Tab {
     History,
     Polishing,
 }
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Request {
+    Polish { action: koe_core::polish::Action },
     Status,
     RecordStart,
     RecordStop { wait: bool, timeout_ms: u64 },
@@ -93,8 +94,15 @@ pub enum Response {
     },
 }
 pub type Reply = mpsc::Sender<Response>;
-fn timeout(req: Request) -> Duration {
-    match req {
+fn timeout(req: &Request) -> Duration {
+    use koe_core::polish::Action;
+    match *req {
+        Request::Polish {
+            action: Action::Download(_),
+        } => Duration::from_secs(86400),
+        Request::Polish {
+            action: Action::Text { .. } | Action::History(_) | Action::Delete(_),
+        } => Duration::from_secs(120),
         Request::RecordStop {
             wait: true,
             timeout_ms,
@@ -130,7 +138,7 @@ pub fn call(addr: Option<&str>, req: Request) -> Result<Option<Response>> {
         other => other?,
     };
     s.set_write_timeout(Some(Duration::from_secs(2)))?;
-    s.set_read_timeout(Some(timeout(req) + Duration::from_secs(2)))?;
+    s.set_read_timeout(Some(timeout(&req) + Duration::from_secs(2)))?;
     writeln!(s, "{}", serde_json::to_string(&req)?)?;
     match serde_json::from_str(&line(BufReader::new(s), 16 << 20)?)? {
         Response::Error { error } => anyhow::bail!("{error}"),
@@ -151,7 +159,7 @@ fn serve(mut s: Stream, send: &impl Fn(Request, Reply)) -> Result<()> {
             .context("command")?
             .to_string()
     } else {
-        line(reader, 4096)?
+        line(reader, 256 << 10)?
     };
     let req = match frame.trim() {
         "start" => Request::RecordStart,
@@ -177,12 +185,11 @@ fn serve(mut s: Stream, send: &impl Fn(Request, Reply)) -> Result<()> {
         },
     };
     let (tx, rx) = mpsc::channel();
+    let wait = timeout(&req);
     send(req, tx);
-    let result = rx
-        .recv_timeout(timeout(req))
-        .unwrap_or_else(|e| Response::Error {
-            error: format!("IPC: {e}"),
-        });
+    let result = rx.recv_timeout(wait).unwrap_or_else(|e| Response::Error {
+        error: format!("IPC: {e}"),
+    });
     if binary {
         s.write_all(b"OK")?
     } else {
@@ -287,9 +294,10 @@ fn roundtrip() -> Result<()> {
         Quit,
     ] {
         let (mut a, b) = pair()?;
+        let expected = req.clone();
         let server = std::thread::spawn(move || {
             serve(b, &|r, tx| {
-                assert_eq!(r, req);
+                assert_eq!(r, expected);
                 tx.send(match r {
                     Status => Response::Status {
                         fields: serde_json::json!({"running":true}),

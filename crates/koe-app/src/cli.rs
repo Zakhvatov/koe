@@ -30,7 +30,9 @@ pub fn run(args: &[&str], cli: &Cli, json_mode: bool) -> Result<()> {
     }
     let mut value = execute(args, cli)?;
     if json_mode {
-        value["ok"] = json!(true);
+        if value.get("ok").is_none() {
+            value["ok"] = json!(true);
+        }
         println!("{value}")
     } else if let Some(text) = value["text"].as_str() {
         if args.contains(&"--timestamps") {
@@ -57,8 +59,79 @@ pub fn run(args: &[&str], cli: &Cli, json_mode: bool) -> Result<()> {
     } else {
         println!("{}", serde_json::to_string_pretty(&value)?)
     }
+    if value["ok"] == false {
+        if !json_mode {
+            eprintln!(
+                "Koe · {}",
+                value["error"].as_str().unwrap_or("Ошибка полишинга")
+            );
+        }
+        std::process::exit(1)
+    }
     Ok(())
 }
+fn polish_action(args: &[&str]) -> Result<koe_core::polish::Action> {
+    use koe_core::polish::{Action, MODELS};
+    let model = |s: &str| {
+        MODELS
+            .into_iter()
+            .find(|m| m.id() == s)
+            .context("qwen3-4b | t-lite-2.1")
+    };
+    Ok(match args {
+        ["polish", "status"] => Action::Status,
+        ["polish", "download", id] => Action::Download(model(id)?),
+        ["polish", "delete", id] => Action::Delete(model(id)?),
+        ["polish", "unload"] => Action::Unload,
+        ["polish", "cancel"] => Action::Cancel,
+        ["polish", "text", raw, opts @ ..] => Action::Text {
+            raw: (*raw).into(),
+            mode: match opts {
+                [] => None,
+                ["--mode", m] => Some(match *m {
+                    "PunctuationAndFillers" | "fillers" | "punctuation-and-fillers" => {
+                        PolishMode::PunctuationAndFillers
+                    }
+                    "PunctuationOnly" | "punctuation" | "punctuation-only" => {
+                        PolishMode::PunctuationOnly
+                    }
+                    "Formal" | "formal" => PolishMode::Formal,
+                    _ => bail!("mode: fillers | punctuation | formal"),
+                }),
+                _ => bail!("expected --mode MODE"),
+            },
+        },
+        ["history", "polish", id] => Action::History(id.parse()?),
+        _ => bail!("koe-ctl help polish"),
+    })
+}
+
+#[test]
+fn polish_commands() {
+    use koe_core::polish::Action;
+    assert_eq!(
+        polish_action(&["polish", "text", "да", "--mode", "formal"]).unwrap(),
+        Action::Text {
+            raw: "да".into(),
+            mode: Some(PolishMode::Formal)
+        }
+    );
+    assert_eq!(
+        polish_action(&["history", "polish", "4"]).unwrap(),
+        Action::History(4)
+    );
+    assert_eq!(
+        polish_action(&["polish", "download", "qwen3-4b"]).unwrap(),
+        Action::Download(PolishModel::Qwen3_4B)
+    );
+    assert_eq!(
+        polish_action(&["polish", "delete", "t-lite-2.1"]).unwrap(),
+        Action::Delete(PolishModel::Tlite21)
+    );
+    assert!(polish_action(&["polish", "text", "да", "--mode", "bad"]).is_err());
+    assert!(polish_action(&["polish", "delete", "../outside"]).is_err());
+}
+
 fn execute(args: &[&str], cli: &Cli) -> Result<Value> {
     if args.contains(&"--version") || args.contains(&"-V") {
         return Ok(json!({"version":VERSION,"text":format!("koe-ctl {VERSION}")}));
@@ -102,6 +175,18 @@ fn execute(args: &[&str], cli: &Cli) -> Result<Value> {
     };
     let ready = || files().iter().all(|f| f["present"] == true);
     match args {
+        ["polish", ..] | ["history", "polish", ..] => {
+            let action = polish_action(args)?;
+            if let Some(ipc::Response::Status { fields }) = call(Status)? {
+                ensure!(
+                    same_profile(&fields),
+                    "Koe is running with a different profile"
+                );
+                return live(Polish { action });
+            }
+            let c = Config::load(&p.config)?;
+            return koe_core::polish::Polisher::new(p, &c.polishing, || {}).execute(&c, action);
+        }
         ["status"] | [] => {
             return match call(Status)? {
                 Some(r) => {

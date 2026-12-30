@@ -16,6 +16,37 @@ use winit::{
 };
 const W: u32 = 520;
 const H: u32 = 166;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    Retry,
+    Close,
+    Body,
+}
+
+const RETRY_X: f32 = 341.;
+const CLOSE_X: f32 = 464.;
+fn hit(x: f32, y: f32) -> Option<Hit> {
+    if !(20. ..500.).contains(&x) || !(0. ..42.).contains(&y) {
+        return None;
+    }
+    if (7. ..35.).contains(&y) {
+        if (RETRY_X..RETRY_X + 117.).contains(&x) {
+            return Some(Hit::Retry);
+        }
+        if (CLOSE_X..CLOSE_X + 28.).contains(&x) {
+            return Some(Hit::Close);
+        }
+    }
+    Some(Hit::Body)
+}
+#[test]
+fn retry_hit_test() {
+    assert_eq!(hit(350., 20.), Some(Hit::Retry));
+    assert_eq!(hit(480., 14.), Some(Hit::Close));
+    assert_eq!(hit(460., 20.), Some(Hit::Body));
+    assert_eq!(hit(345., 35.), Some(Hit::Body));
+    assert_eq!(hit(480., 43.), None);
+}
 fn color(v: u32) -> Color {
     Color::rgb((v >> 16) as _, (v >> 8) as _, v as _)
 }
@@ -105,6 +136,9 @@ fn font_system() -> FontSystem {
     )
 }
 pub struct Pill {
+    interactive: bool,
+    hover: Option<Hit>,
+    top: f32,
     window: Arc<Window>,
     fonts: FontSystem,
     cache: SwashCache,
@@ -160,6 +194,9 @@ impl Pill {
         };
         let fonts = font_system();
         Ok(Self {
+            interactive: false,
+            hover: None,
+            top: 0.,
             window,
             fonts,
             cache: SwashCache::new(),
@@ -170,7 +207,46 @@ impl Pill {
             surface,
         })
     }
+    fn interactive(&mut self, active: bool) {
+        if self.interactive == active {
+            return;
+        }
+        self.interactive = active;
+        self.hover = None;
+        let _ = self.window.set_cursor_hittest(active);
+        #[cfg(target_os = "macos")]
+        unsafe {
+            use objc::{msg_send, runtime::Object, sel, sel_impl};
+            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(handle) = self.window.window_handle() {
+                if let RawWindowHandle::AppKit(h) = handle.as_raw() {
+                    let view = h.ns_view.as_ptr() as *mut Object;
+                    let ns: *mut Object = msg_send![view, window];
+                    let ignores = !active;
+                    let _: () = msg_send![ns,setIgnoresMouseEvents:ignores];
+                }
+            }
+        }
+    }
+    pub fn accepts(&self, id: winit::window::WindowId) -> bool {
+        self.interactive && self.window.id() == id
+    }
+    pub fn hovered(&self) -> Option<Hit> {
+        self.hover
+    }
+    pub fn pointer(&mut self, pos: Option<winit::dpi::PhysicalPosition<f64>>) -> bool {
+        let next =
+            pos.and_then(|p| hit(p.x as f32 / self.scale, p.y as f32 / self.scale - self.top));
+        self.window
+            .set_cursor(if matches!(next, Some(Hit::Retry | Hit::Close)) {
+                winit::window::CursorIcon::Pointer
+            } else {
+                winit::window::CursorIcon::Default
+            });
+        std::mem::replace(&mut self.hover, next) != next
+    }
     pub fn hide(&mut self) {
+        self.interactive(false);
         // Win32 visibility is set by SetWindowPos, outside winit's cached flags.
         #[cfg(windows)]
         {
@@ -344,7 +420,13 @@ impl Pill {
         } else {
             (badge.chars().count() as f32 * 8. + 20.).min(205.)
         };
-        let desired_w = if downloading {
+        let retry = s.phase == Phase::Error && s.retry_entry_id.is_some();
+        self.interactive(retry);
+        let desired_w = if s.phase == Phase::Polishing {
+            154.
+        } else if retry {
+            480.
+        } else if downloading {
             330.
         } else if body {
             480.
@@ -363,6 +445,7 @@ impl Pill {
         } else {
             12.
         };
+        self.top = y;
         for i in (1..=12).rev() {
             let d = i as f32;
             round(
@@ -520,6 +603,86 @@ impl Pill {
                 );
                 return p;
             }
+            if retry {
+                let mut message = s.message.chars();
+                let mut short = message.by_ref().take(35).collect::<String>();
+                if message.next().is_some() {
+                    short.push('…');
+                }
+                self.label(&mut p, "!", l + 17, top + 11, 0xf45c63, false, 12);
+                self.label(&mut p, &short, l + 32, top + 11, fg, false, 279);
+                round(
+                    &mut p,
+                    RETRY_X,
+                    y + 7.,
+                    117.,
+                    28.,
+                    14.,
+                    if self.hover == Some(Hit::Retry) {
+                        0x7763f2
+                    } else {
+                        0x5b4ce0
+                    },
+                    255,
+                );
+                self.label(
+                    &mut p,
+                    "Повторить",
+                    RETRY_X as i32 + 32,
+                    top + 11,
+                    0xffffff,
+                    false,
+                    82,
+                );
+                if self.hover == Some(Hit::Close) {
+                    round(&mut p, CLOSE_X, y + 7., 28., 28., 14., chip, 255);
+                }
+                // Draw the two symbols independently of OS fallback fonts.
+                let mut icons = PathBuilder::new();
+                let (cx, cy) = (RETRY_X + 18., y + 21.);
+                icons.move_to(cx + 5., cy - 3.);
+                icons.cubic_to(cx + 1., cy - 9., cx - 6., cy - 5., cx - 6., cy);
+                icons.cubic_to(cx - 6., cy + 7., cx + 4., cy + 9., cx + 6., cy + 1.);
+                icons.move_to(cx + 5., cy - 7.);
+                icons.line_to(cx + 5., cy - 2.);
+                icons.line_to(cx, cy - 2.);
+                let x = CLOSE_X + 14.;
+                icons.move_to(x - 4., cy - 4.);
+                icons.line_to(x + 4., cy + 4.);
+                icons.move_to(x + 4., cy - 4.);
+                icons.line_to(x - 4., cy + 4.);
+                let mut paint = Paint::default();
+                paint.set_color_rgba8(255, 255, 255, 255);
+                if !dark {
+                    // Give the white cross a contrasting background on light surfaces.
+                    round(
+                        &mut p,
+                        CLOSE_X,
+                        y + 7.,
+                        28.,
+                        28.,
+                        14.,
+                        if self.hover == Some(Hit::Close) {
+                            0x52566b
+                        } else {
+                            0x84899e
+                        },
+                        255,
+                    );
+                }
+                p.stroke_path(
+                    &icons.finish().unwrap(),
+                    &paint,
+                    &tiny_skia::Stroke {
+                        width: 1.6,
+                        line_cap: tiny_skia::LineCap::Round,
+                        ..Default::default()
+                    },
+                    Transform::from_scale(self.scale, self.scale),
+                    None,
+                );
+                return p;
+            }
             let green = if dark { 0x63e2ac } else { 0x087952 };
             let col = if s.phase == Phase::Error {
                 0xf45c63
@@ -578,7 +741,7 @@ impl Pill {
             r.top + (36. * self.scale) as i32
         };
         #[cfg(windows)]
-        layer(&self.window, p, x, y)?;
+        layer(&self.window, p, x, y, self.interactive)?;
         #[cfg(not(windows))]
         {
             self.window
@@ -604,7 +767,7 @@ impl Pill {
     }
 }
 #[cfg(windows)]
-fn layer(window: &Window, p: &Pixmap, x: i32, y: i32) -> Result<()> {
+fn layer(window: &Window, p: &Pixmap, x: i32, y: i32, interactive: bool) -> Result<()> {
     use std::ptr::null_mut;
     use windows_sys::Win32::{
         Foundation::{POINT, SIZE},
@@ -618,10 +781,10 @@ fn layer(window: &Window, p: &Pixmap, x: i32, y: i32) -> Result<()> {
     unsafe {
         let hwnd = raw.hwnd.get() as *mut _;
         let styles = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        let wanted = styles
+        let wanted = (styles & !WS_EX_TRANSPARENT)
             | WS_EX_LAYERED
             | WS_EX_NOACTIVATE
-            | WS_EX_TRANSPARENT
+            | if interactive { 0 } else { WS_EX_TRANSPARENT }
             | WS_EX_TOPMOST
             | WS_EX_TOOLWINDOW;
         if styles != wanted {

@@ -12,6 +12,7 @@ pub enum Phase {
 #[derive(Default, Clone, Debug)]
 pub struct OverlayState {
     pub phase: Phase,
+    pub retry_entry_id: Option<u64>,
     pub committed: String,
     pub partial: String,
     pub tail: String,

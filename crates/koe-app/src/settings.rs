@@ -55,6 +55,11 @@ pub(super) struct Settings {
 }
 
 struct Model {
+    runtime: koe_core::polish::RuntimeStatus,
+    runtime_installed: bool,
+    download: Option<koe_core::polish::Progress>,
+    installed: [bool; 2],
+    polish_error: String,
     config: Config,
     tab: usize,
     dark: bool,
@@ -79,6 +84,11 @@ struct Model {
 impl Model {
     fn new(a: &App, tab: usize, models: PathBuf) -> Self {
         Self {
+            runtime: a.polisher.runtime(),
+            runtime_installed: a.polisher.runtime_installed(a.c.polishing.device),
+            download: a.polisher.progress(),
+            installed: koe_core::polish::MODELS.map(|m| a.polisher.installed(m)),
+            polish_error: a.polish_error.clone(),
             config: a.c.clone(),
             tab,
             dark: a.dark,

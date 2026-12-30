@@ -88,6 +88,55 @@ fn polishing_and_extended_keys() {
     }
 }
 #[test]
+fn polish_external_and_fallback() {
+    use std::time::Duration;
+    let tmp = tempfile::tempdir().unwrap();
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", server.server_addr());
+    let mut c = koe_core::config::Config::default();
+    c.polishing.external_enabled = true;
+    c.polishing.external_url = url;
+    c.polishing.external_model = "test-editor".into();
+    c.polishing.external_api_key = "test-key".into();
+    c.context_vocab = "GitLab".into();
+    c.save(&tmp.path().join("config.toml")).unwrap();
+    let status = run(&tmp, &["polish", "status"], true);
+    assert!(!status.to_string().contains("test-key"));
+    assert_eq!(status["runtime"]["loaded"], false);
+    let worker = std::thread::spawn(move || {
+        for content in ["<think>draft</think> «Привет!»", "  "] {
+            let mut r = server
+                .recv_timeout(Duration::from_secs(8))
+                .unwrap()
+                .unwrap();
+            assert_eq!(r.url(), "/v1/chat/completions");
+            assert!(r
+                .headers()
+                .iter()
+                .any(|h| h.field.equiv("Authorization") && h.value.as_str() == "Bearer test-key"));
+            let body: Value = serde_json::from_reader(r.as_reader()).unwrap();
+            assert_eq!(body["model"], "test-editor");
+            assert_eq!(body["temperature"], 0.1);
+            assert!(body["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("GitLab"));
+            assert_eq!(body["messages"][1]["content"], "привет");
+            let reply = json!({"choices":[{"message":{"content":content}}]});
+            r.respond(tiny_http::Response::from_string(reply.to_string()))
+                .unwrap();
+        }
+    });
+    let args = ["polish", "text", "привет", "--mode", "punctuation"];
+    let out = run(&tmp, &args, true);
+    assert_eq!(out["text"], "Привет!");
+    assert_eq!(out["backend"], "external");
+    let failed = run(&tmp, &args, false);
+    assert_eq!(failed["text"], "привет");
+    worker.join().unwrap();
+}
+
+#[test]
 fn transcribe_history() {
     let tmp = tempfile::tempdir().unwrap();
     let call = |args: &[&str]| run(&tmp, args, true);

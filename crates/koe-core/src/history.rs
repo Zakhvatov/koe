@@ -24,6 +24,12 @@ pub struct Entry {
     pub text: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub polished: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_text: Option<String>,
+    #[serde(default)]
+    pub polish_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub polish_model: Option<String>,
     pub audio_ms: u64,
     pub finish_ms: u64,
     pub window_title: String,
@@ -125,6 +131,9 @@ impl History {
             status: Status::Failed("Обработка прервана".into()),
             text: String::new(),
             polished: false,
+            raw_text: None,
+            polish_ms: 0,
+            polish_model: None,
             audio_ms: pcm.len() as u64 / 16,
             finish_ms: 0,
             window_title: if c.context_window_title {
@@ -173,6 +182,9 @@ impl History {
             .find(|e| e.id == id)
             .ok_or_else(|| anyhow::anyhow!("Запись удалена"))?;
         e.polished = false;
+        e.raw_text = None;
+        e.polish_ms = 0;
+        e.polish_model = None;
         e.finish_ms = ms;
         e.lang = lang.into();
         e.status = match result {
@@ -186,6 +198,25 @@ impl History {
             }
             Err(err) => Status::Failed(err),
         };
+        self.commit(next)
+    }
+    pub fn save_polish(&mut self, id: u64, out: &crate::polish::Output) -> Result<()> {
+        let _lock = self.refresh_locked()?;
+        let mut next = self.entries.clone();
+        let e = next
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or_else(|| anyhow::anyhow!("Запись удалена"))?;
+        ensure!(
+            out.ok && e.raw_text.as_ref().unwrap_or(&e.text) == &out.raw,
+            "Исходный текст изменился"
+        );
+        e.polished = true;
+        e.raw_text = Some(out.raw.clone());
+        e.polish_ms = out.polish_ms;
+        e.polish_model = Some(out.model.clone());
+        e.text = out.text.clone();
+        e.status = Status::Ok;
         self.commit(next)
     }
     pub fn rerun_entry(&mut self, id: u64, c: &Config, engine: &Engine) -> Result<()> {
@@ -206,6 +237,34 @@ impl History {
             .map_err(|e| e.to_string());
         self.complete(id, &c.language, r, now.elapsed().as_millis() as u64)
     }
+}
+#[test]
+fn legacy_polishing() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(
+        dir.path().join("history.json"),
+        r#"[{"id":1,"timestamp_utc":"","lang":"ru","status":"Ok","text":"да","audio_ms":500,"finish_ms":1,"window_title":""}]"#,
+    )?;
+    let mut h = History::open(dir.path())?;
+    assert!(!h.entries[0].polished && h.entries[0].raw_text.is_none());
+    h.save_polish(
+        1,
+        &crate::polish::Output {
+            ok: true,
+            raw: "да".into(),
+            text: "Да.".into(),
+            polish_ms: 10,
+            model: "test".into(),
+            backend: "CPU",
+            error: None,
+        },
+    )?;
+    h.reload()?;
+    assert_eq!(h.entries[0].raw_text.as_deref(), Some("да"));
+    assert!(h.entries[0].polished && h.entries[0].polish_ms == 10);
+    h.complete(1, "ru", Ok("ещё".into()), 4)?;
+    assert!(h.entries[0].polish_model.is_none() && !h.entries[0].polished);
+    Ok(())
 }
 #[test]
 fn staged_empty_and_privacy() -> Result<()> {

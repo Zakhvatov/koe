@@ -1,6 +1,7 @@
 use super::{controls::*, Action, Bridge, Model};
 use crate::{brand, engine::Job, Msg};
 use koe_core::config::Position;
+use koe_core::polish::Action as Polish;
 use koe_core::{
     config::*,
     history::{Entry, Status},
@@ -46,7 +47,6 @@ impl Component for Koe {
         let (data, proxy) = props.0.expect("settings bridge");
         let proxy = stored(proxy);
         let revision = signal(0u64);
-        let notice = signal(String::new());
         let query = signal(String::new());
         let level = signal(0f32);
         let expanded = signal(data.lock().unwrap().config.polishing.external_enabled);
@@ -61,25 +61,26 @@ impl Component for Koe {
             let page = match m.tab {
                 0 => general(u, &m, level),
                 1 => dictionary(u, &m),
-                2 => history(u, &m, query, notice),
-                _ => polishing(u, &m, expanded, notice),
+                2 => history(u, &m, query),
+                _ => polishing(u, &m, expanded),
             };
             let root = col(0.)
                 .size_full()
                 .bg(rgb(u.bg))
                 .child(header(u, &m))
-                .child(dynamic(move || {
-                    let n = notice.get();
-                    (!n.is_empty()).then(|| {
+                .when(m.tab >= 2 && !m.polish_error.is_empty(), |r| {
+                    r.child(
                         row(8.)
                             .px(px(14.))
                             .py(px(6.))
                             .bg(rgb(u.tint))
                             .justify_between()
-                            .child(u.title(n))
-                            .child(u.small("✕", u.fg, move || notice.set(String::new())))
-                    })
-                }))
+                            .child(label(&m.polish_error, 11., u.danger).flex_1())
+                            .child(u.small("✕", u.fg, move || {
+                                u.send(Msg::PolishError(String::new()))
+                            })),
+                    )
+                })
                 .child(
                     scroll()
                         .key(format!("tab-{}", m.tab))
@@ -125,7 +126,16 @@ fn header(u: Ui, m: &Model) -> View {
                 .rounded_full()
                 .bg(rgb(u.tint))
                 .child(dot(if m.ready { u.ok } else { u.faint }, 6.))
-                .child(mono(format!("{simd} · 0 VRAM"), 10., u.fg)),
+                .child(mono(
+                    format!(
+                        "{simd} · {}",
+                        m.runtime
+                            .backend
+                            .map_or("0 VRAM".into(), |b| format!("LLM {b}"))
+                    ),
+                    10.,
+                    u.fg,
+                )),
         );
     #[cfg(windows)]
     let bar = bar.on_press_down(move || u.action(Action::Drag));
@@ -621,8 +631,7 @@ fn dictionary(u: Ui, m: &Model) -> View {
         )
         .child(u.section("Модели распознавания (TinyASR)", &info, models))
 }
-const STAGE: &str = "Модуль полишинга будет подключён на этапе 2";
-fn history(u: Ui, m: &Model, query: Signal<String>, notice: Signal<String>) -> View {
+fn history(u: Ui, m: &Model, query: Signal<String>) -> View {
     let c = &m.config;
     let confirm = signal(false);
     let busy = m.busy;
@@ -688,7 +697,7 @@ fn history(u: Ui, m: &Model, query: Signal<String>, notice: Signal<String>) -> V
             .filter(|e| {
                 e.text.to_lowercase().contains(&q) || e.window_title.to_lowercase().contains(&q)
             })
-            .map(|e| entry(u, e, playing == Some(e.id), busy, cfg.clone(), notice))
+            .map(|e| entry(u, e, playing == Some(e.id), busy, cfg.clone()))
             .collect::<Vec<_>>();
         let empty = cards.is_empty();
         col(9.).children(cards).when(empty, |v| {
@@ -710,14 +719,7 @@ fn history(u: Ui, m: &Model, query: Signal<String>, notice: Signal<String>) -> V
         })
     }))
 }
-fn entry(
-    u: Ui,
-    e: &Entry,
-    playing: bool,
-    busy: bool,
-    c: std::rc::Rc<Config>,
-    notice: Signal<String>,
-) -> View {
+fn entry(u: Ui, e: &Entry, playing: bool, busy: bool, c: std::rc::Rc<Config>) -> View {
     let id = e.id;
     let (state, color) = match &e.status {
         Status::Ok if e.polished => ("✦ Отполировано", u.accent),
@@ -738,15 +740,17 @@ fn entry(
             .child(u.badge(state, color))
             .child(u.sub(meta))
             .when(!e.window_title.is_empty(), |r| {
+                let mut title = e.window_title.chars();
+                let mut short = title
+                    .by_ref()
+                    .take(if e.polished { 16 } else { 24 })
+                    .collect::<String>();
+                if title.next().is_some() {
+                    short.push('…');
+                }
                 r.child(
-                    u.badge(
-                        format!(
-                            "ctx: {}",
-                            e.window_title.chars().take(17).collect::<String>()
-                        ),
-                        u.muted,
-                    )
-                    .flex_1(),
+                    u.badge(format!("ctx: {short}"), u.muted)
+                        .max_w(px(if e.polished { 154. } else { 220. })),
                 )
             }),
     );
@@ -770,20 +774,15 @@ fn entry(
                 u.send(Msg::Copy(copy.clone()))
             }));
     }
-    let polish = c.polishing.enabled && c.polishing.mode != PolishMode::Off;
     if e.audio_file.is_some() {
         actions = actions.child(u.small("↻ Перепрогнать", u.fg, move || {
             u.send(Msg::Job(Job::Rerun(id, Box::new((*c).clone()))))
         }));
     }
     if !e.text.is_empty() {
-        actions = if polish {
-            actions.child(u.small("✦ Отполировать", u.accent, move || {
-                notice.set(STAGE.into())
-            }))
-        } else {
-            actions.child(label("✦ Отполировать", 11., u.faint).px(px(4.)))
-        };
+        actions = actions.child(u.small("✦ Отполировать", u.accent, move || {
+            u.send(Msg::Polish(Polish::History(id)))
+        }));
     }
     if e.audio_file.is_some() {
         actions = actions.child(u.small(if playing { "■" } else { "▶" }, u.fg, move || {
@@ -796,8 +795,32 @@ fn entry(
         })))
     })
 }
-fn polishing(u: Ui, m: &Model, expanded: Signal<bool>, notice: Signal<String>) -> View {
+fn polishing(u: Ui, m: &Model, expanded: Signal<bool>) -> View {
     let p = &m.config.polishing;
+    let status = if m.runtime.fallback && m.runtime.loaded {
+        "В памяти · CPU fallback".into()
+    } else if let Some(b) = m.runtime.backend {
+        format!(
+            "{} · {b}",
+            if m.runtime.loaded {
+                "В памяти"
+            } else {
+                "Запуск"
+            }
+        )
+    } else if !p.enabled || p.mode == PolishMode::Off {
+        "Выкл · 0 VRAM".into()
+    } else if p.external_enabled {
+        "Внешний API".into()
+    } else if m.installed[p.model as usize] && !m.runtime_installed {
+        "Скачайте llama.cpp".into()
+    } else if m.installed[p.model as usize] && m.runtime.unloaded {
+        "Выгружена · 0 VRAM".into()
+    } else if m.installed[p.model as usize] {
+        format!("Готово · {}", p.model.title())
+    } else {
+        "Скачайте модель".into()
+    };
     let modes = [
         PolishMode::PunctuationAndFillers,
         PolishMode::PunctuationOnly,
@@ -832,8 +855,10 @@ fn polishing(u: Ui, m: &Model, expanded: Signal<bool>, notice: Signal<String>) -
                     move |i| u.edit(move |c| c.polishing.mode = modes[i]),
                 )),
         );
-    let model = |value, title: &str, sub: &str| {
+    let model = |value: PolishModel, title: &str, sub: &str| {
         let chosen = p.model == value;
+        let installed = m.installed[value as usize];
+        let progress = m.download.filter(|d| d.model == value);
         u.card()
             .when(chosen, |v| v.border_color(rgb(u.accent)).bg(rgb(u.tint)))
             .child(
@@ -854,9 +879,72 @@ fn polishing(u: Ui, m: &Model, expanded: Signal<bool>, notice: Signal<String>) -
                             .child(u.legend(title, sub))
                             .on_press(move || u.edit(move |c| c.polishing.model = value)),
                     )
-                    .child(u.sub("Не загружена"))
-                    .child(u.button("↓ Скачать", move || notice.set(STAGE.into()))),
+                    .child(u.sub(if let Some(d) = progress {
+                        if d.stage == "runtime" {
+                            "llama.cpp"
+                        } else {
+                            "Загрузка"
+                        }
+                    } else if installed {
+                        "Скачана"
+                    } else {
+                        "Не загружена"
+                    }))
+                    .when(progress.is_some(), |r| {
+                        r.child(u.button("Отмена", move || u.send(Msg::Polish(Polish::Cancel))))
+                    })
+                    .when(m.download.is_none(), |r| {
+                        if installed {
+                            r.when(!m.runtime_installed, |r| {
+                                r.child(u.button("↓ llama.cpp", move || {
+                                    u.send(Msg::Polish(Polish::Download(value)))
+                                }))
+                            })
+                            .child(
+                                u.button("Удалить", move || {
+                                    u.send(Msg::Polish(Polish::Delete(value)))
+                                }),
+                            )
+                        } else {
+                            r.child(u.button("↓ Скачать", move || {
+                                u.send(Msg::Polish(Polish::Download(value)))
+                            }))
+                        }
+                    }),
             )
+            .when_some(progress, |v, d| {
+                let ratio = d.downloaded_bytes as f32 / d.total_bytes as f32;
+                let (unit, name) = if d.stage == "model" {
+                    (1e9, "ГБ")
+                } else {
+                    (1e6, "МБ")
+                };
+                v.child(
+                    row(10.)
+                        .px(px(12.))
+                        .pb(px(8.))
+                        .child(
+                            view()
+                                .flex_1()
+                                .h(px(4.))
+                                .rounded_full()
+                                .bg(rgb(u.track))
+                                .child(
+                                    view()
+                                        .h_full()
+                                        .rounded_full()
+                                        .bg(rgb(u.accent))
+                                        .w(relative(ratio)),
+                                ),
+                        )
+                        .child(u.sub(format!(
+                            "{:.1} / {:.1} {name} · {:.0}%",
+                            d.downloaded_bytes as f64 / unit,
+                            d.total_bytes as f64 / unit,
+                            ratio * 100.
+                        ))),
+                )
+            })
     };
     let models = col(6.)
         .child(model(
@@ -903,7 +991,9 @@ fn polishing(u: Ui, m: &Model, expanded: Signal<bool>, notice: Signal<String>) -
                         move |i| u.edit(move |c| c.polishing.idle_unload_minutes = times[i]),
                     ),
                 )
-                .child(u.button("Выгрузить", move || notice.set(STAGE.into()))),
+                .child(u.button("Выгрузить", move || {
+                    u.send(Msg::Polish(Polish::Unload))
+                })),
         );
     let p = p.clone();
     let external = u.card().child(dynamic(move || {
@@ -954,11 +1044,7 @@ fn polishing(u: Ui, m: &Model, expanded: Signal<bool>, notice: Signal<String>) -
             })
     }));
     col(11.)
-        .child(u.section(
-            "Локальная правка текста (LLM)",
-            "Этап 2 · только настройки",
-            style,
-        ))
+        .child(u.section("Локальная правка текста (LLM)", &status, style))
         .child(u.section(
             "Модель GGUF (скачивание в 1 клик)",
             "Hugging Face · SHA-256",

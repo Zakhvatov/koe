@@ -161,6 +161,7 @@ impl Default for Config {
         }
     }
 }
+#[derive(Clone)]
 pub struct Paths {
     pub config: PathBuf,
     pub data: PathBuf,

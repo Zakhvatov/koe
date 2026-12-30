@@ -4,6 +4,36 @@ use koe_platform::ipc::{Mode, Reply, Request, Response, Tab};
 use serde_json::json;
 
 impl App {
+    pub(super) fn polish(&mut self, action: koe_core::polish::Action, tx: Option<Reply>) {
+        use koe_core::polish::Action;
+        if tx.is_none() {
+            self.polish_error.clear();
+        }
+        let service = self.polisher.clone();
+        let proxy = self.proxy.clone();
+        let c = self.c.clone();
+        let history = matches!(action, Action::History(_));
+        std::thread::spawn(move || {
+            let result = service.execute(&c, action);
+            if history && result.as_ref().is_ok_and(|v| v["ok"] == true) {
+                let _ = proxy.send_event(Msg::ReloadEntries);
+            }
+            if let Some(tx) = tx {
+                let _ = tx.send(match result {
+                    Ok(fields) => Response::Status { fields },
+                    Err(e) => Response::Error {
+                        error: format!("{e:#}"),
+                    },
+                });
+            } else {
+                let message = match result {
+                    Ok(v) => v["error"].as_str().unwrap_or_default().to_owned(),
+                    Err(e) => format!("{e:#}"),
+                };
+                let _ = proxy.send_event(Msg::PolishError(message));
+            }
+        });
+    }
     pub(super) fn control(
         &mut self,
         el: &ActiveEventLoop,
@@ -13,6 +43,10 @@ impl App {
         use Request::*;
         let paused = self.tray.as_ref().is_some_and(|t| t.paused());
         match req {
+            Polish { action } => {
+                self.polish(action, Some(tx.clone()));
+                return Ok(None);
+            }
             Status => {
                 return Ok(Some(Response::Status {
                     fields: json!({
@@ -44,6 +78,7 @@ impl App {
                 if c.history_limit != self.c.history_limit {
                     self.send(Job::Trim(c.history_limit))
                 }
+                self.polisher.configure(&self.c.polishing, &c.polishing);
                 self.c = c;
                 self.server.configure(&self.c);
                 self.dark = is_dark(&self.c);
@@ -54,17 +89,7 @@ impl App {
                     self.render(el)?
                 }
             }
-            ReloadHistory => {
-                self.entries = koe_core::history::History::open(&self.path_data()?)?.entries;
-                self.last = self
-                    .entries
-                    .iter()
-                    .find(|e| !e.text.is_empty())
-                    .map(|e| e.text.clone())
-                    .unwrap_or_default();
-                self.send(Job::Reload);
-                self.redraw()
-            }
+            ReloadHistory => self.reload_history()?,
             HistoryCopy { id } | HistoryInsert { id } => {
                 let history = koe_core::history::History::open(&self.path_data()?)?;
                 let e = history
@@ -122,6 +147,18 @@ impl App {
             }
         }
         Ok(Some(Response::Ok))
+    }
+    pub(super) fn reload_history(&mut self) -> Result<()> {
+        self.entries = koe_core::history::History::open(&self.path_data()?)?.entries;
+        self.last = self
+            .entries
+            .iter()
+            .find(|e| !e.text.is_empty())
+            .map(|e| e.text.clone())
+            .unwrap_or_default();
+        self.send(Job::Reload);
+        self.redraw();
+        Ok(())
     }
     fn path_data(&self) -> Result<PathBuf> {
         Ok(Paths::new(self.cli.config.clone(), self.cli.models.clone())?.data)

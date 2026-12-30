@@ -4,5 +4,6 @@ pub mod config;
 pub mod decode;
 pub mod history;
 pub mod models;
+pub mod polish;
 pub mod state;
 pub mod updater;

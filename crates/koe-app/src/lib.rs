@@ -40,6 +40,10 @@ struct Updates {
     child: Option<std::process::Child>,
 }
 enum Msg {
+    Polish(koe_core::polish::Action),
+    PolishRefresh,
+    ReloadEntries,
+    PolishError(String),
     Check(bool),
     Checked(anyhow::Result<Option<Release>>),
     Install,
@@ -55,6 +59,7 @@ enum Msg {
     Ready(String, std::sync::Arc<koe_core::asr::Engine>),
     Info(String),
     Error(String),
+    Retryable(String, u64),
     Last(String),
     Frame(OverlayState),
     Entries(Vec<Entry>),
@@ -76,6 +81,8 @@ struct Cli {
     theme: Option<Theme>,
 }
 struct App {
+    polisher: std::sync::Arc<koe_core::polish::Polisher>,
+    polish_error: String,
     started_reply: Option<ipc::Reply>,
     stop_reply: Option<ipc::Reply>,
     simd: String,
@@ -154,6 +161,7 @@ impl App {
             self.rebind()
         }
         self.dark = is_dark(&self.c);
+        self.polisher.configure(&old.polishing, &self.c.polishing);
         self.server.configure(&self.c);
         if refresh {
             self.redraw();
@@ -222,7 +230,11 @@ impl App {
             &self.state,
             &self.c,
             self.dark,
-            self.cli.smoke || matches!(self.state.phase, Phase::DoneFlash | Phase::Error),
+            self.cli.smoke
+                || matches!(
+                    self.state.phase,
+                    Phase::DoneFlash | Phase::Error | Phase::Polishing
+                ),
         );
         pill.show(&frame, self.active.monitor_rect, self.c.overlay.position)?;
         if let Some(p) = self.cli.screenshot.take() {
@@ -264,6 +276,13 @@ impl App {
     }
     fn event(&mut self, el: &ActiveEventLoop, msg: Msg) -> Result<()> {
         match msg {
+            Msg::Polish(action) => self.polish(action, None),
+            Msg::PolishRefresh => self.redraw(),
+            Msg::ReloadEntries => self.reload_history()?,
+            Msg::PolishError(err) => {
+                self.polish_error = err;
+                self.redraw();
+            }
             Msg::Ui(action) => self.ui(action)?,
             Msg::Check(auto) => {
                 if self.updates.checking
@@ -401,6 +420,7 @@ impl App {
                     }
                 }
                 "quit" if self.updates.progress.is_none() => {
+                    self.polisher.shutdown();
                     if self
                         .worker
                         .as_ref()
@@ -485,7 +505,12 @@ impl App {
                     _ => self.render(el)?,
                 }
             }
-            Msg::Error(message) => {
+            failure @ (Msg::Error(_) | Msg::Retryable(..)) => {
+                let (message, retry_entry_id) = match failure {
+                    Msg::Error(message) => (message, None),
+                    Msg::Retryable(message, id) => (message, Some(id)),
+                    _ => unreachable!(),
+                };
                 for tx in [self.started_reply.take(), self.stop_reply.take()]
                     .into_iter()
                     .flatten()
@@ -499,10 +524,14 @@ impl App {
                 self.redraw();
                 self.state = OverlayState {
                     phase: Phase::Error,
+                    retry_entry_id,
                     message,
                     ..Default::default()
                 };
-                self.until = Some(Instant::now() + Duration::from_secs(3));
+                self.until = Some(
+                    Instant::now()
+                        + Duration::from_secs(if retry_entry_id.is_some() { 8 } else { 3 }),
+                );
                 self.status();
                 self.render(el)?
             }
@@ -580,10 +609,12 @@ impl App {
             });
         }
         let data = paths.data.clone();
+        koe_core::polish::Polisher::monitor(&self.polisher);
         self.worker = Some(engine::spawn(
             paths,
             self.proxy.clone(),
             self.c.history_limit,
+            self.polisher.clone(),
         ));
         self.server = server::Api::new(data, self.worker.clone());
         self.server.configure(&self.c);
@@ -613,7 +644,62 @@ impl ApplicationHandler<Msg> for App {
             }
         }
     }
-    fn window_event(&mut self, _: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
+        if let Some(pill) = self.pill.as_mut().filter(|p| p.accepts(id)) {
+            use overlay::Hit;
+            use winit::event::{ElementState, MouseButton};
+            match ev {
+                WindowEvent::CursorMoved { .. } | WindowEvent::CursorLeft { .. } => {
+                    let pos = if let WindowEvent::CursorMoved { position, .. } = ev {
+                        Some(position)
+                    } else {
+                        None
+                    };
+                    if pill.pointer(pos) {
+                        self.until = pill
+                            .hovered()
+                            .is_none()
+                            .then(|| Instant::now() + Duration::from_secs(8));
+                        if let Err(e) = self.render(el) {
+                            self.error(e)
+                        }
+                    }
+                }
+                WindowEvent::MouseInput {
+                    button: MouseButton::Left,
+                    state: ElementState::Pressed,
+                    ..
+                } => {
+                    let Some(entry) = self.state.retry_entry_id else {
+                        return;
+                    };
+                    let Some(button @ (Hit::Retry | Hit::Close)) = pill.hovered() else {
+                        return;
+                    };
+                    self.until = None;
+                    pill.hide();
+                    self.state = OverlayState {
+                        phase: Phase::Idle,
+                        ..Default::default()
+                    };
+                    if button == Hit::Retry {
+                        self.state.phase = Phase::Finishing;
+                        self.send(Job::RerunAndPaste(
+                            entry,
+                            Box::new(self.c.clone()),
+                            self.active.clone(),
+                        ));
+                        if let Err(e) = self.render(el) {
+                            self.error(e)
+                        }
+                    }
+                    self.status();
+                    self.redraw();
+                }
+                _ => {}
+            }
+            return;
+        }
         #[cfg(not(target_os = "linux"))]
         if let Some(s) = self.settings.as_mut().filter(|s| s.window.id() == id) {
             match ev {
@@ -622,10 +708,9 @@ impl ApplicationHandler<Msg> for App {
                 _ => {}
             }
         }
-        #[cfg(target_os = "linux")]
-        let _ = (id, ev);
     }
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.polisher.shutdown();
         self.close_settings();
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
@@ -650,6 +735,7 @@ impl ApplicationHandler<Msg> for App {
                 return;
             }
             self.state.phase = Phase::Idle;
+            self.state.retry_entry_id = None;
             if let Some(p) = &mut self.pill {
                 p.hide()
             }
@@ -757,7 +843,16 @@ fn run(console: bool) -> Result<()> {
             .with_activate_ignoring_other_apps(false);
     }
     let el = builder.build()?;
+    let proxy = el.create_proxy();
     let mut app = App {
+        polisher: koe_core::polish::Polisher::new(
+            Paths::new(cli.config.clone(), cli.models.clone())?,
+            &c.polishing,
+            move || {
+                let _ = proxy.send_event(Msg::PolishRefresh);
+            },
+        ),
+        polish_error: String::new(),
         started_reply: None,
         stop_reply: None,
         simd: String::new(),

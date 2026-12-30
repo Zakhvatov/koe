@@ -134,6 +134,12 @@ fn commands() -> Vec<Value> {
                     ]),
                 ),
                 ("show ID", "Показать запись", "show 42", &[]),
+                (
+                    "polish ID",
+                    "Отполировать исходный текст записи",
+                    "polish 42",
+                    &[],
+                ),
                 ("copy ID", "Скопировать", "copy 42", &[]),
                 ("insert ID", "Вставить", "insert 42", &[]),
                 (
@@ -145,6 +151,38 @@ fn commands() -> Vec<Value> {
                 ("delete ID", "Удалить запись и WAV", "delete 42", &[]),
                 ("clear", "Удалить всю историю", "clear", &[]),
                 ("open", "Открыть окно истории", "open", &[]),
+            ],
+        ),
+        group(
+            "polish",
+            "Локальная или внешняя правка текста",
+            &[
+                (
+                    "status",
+                    "Модели, активный процесс и прогресс",
+                    "status",
+                    &[],
+                ),
+                (
+                    "download MODEL",
+                    "Скачать qwen3-4b или t-lite-2.1 и runtime",
+                    "download qwen3-4b",
+                    &[],
+                ),
+                ("cancel", "Отменить загрузку в трее", "cancel", &[]),
+                (
+                    "delete MODEL",
+                    "Выгрузить и удалить GGUF",
+                    "delete t-lite-2.1",
+                    &[],
+                ),
+                ("unload", "Остановить llama-server", "unload", &[]),
+                (
+                    "text TEXT",
+                    "Отредактировать текст",
+                    "text \"ну типа привет\" --mode fillers",
+                    &flags(&[("--mode", "string", "fillers|punctuation|formal")]),
+                ),
             ],
         ),
         group(
@@ -245,7 +283,7 @@ pub fn print(args: &[&str], json_mode: bool) -> Result<()> {
             "summary":"AI-first CLI for Koe offline voice typing (TinyASR, 0 MB VRAM)",
             "global_flags":global,"exit_codes":{"0":"success","1":"error ({ok:false, error} when --json)"},
             "ipc":{"transport":"Windows loopback TCP / Unix domain socket","protocol":"newline-delimited JSON",
-                "offline_commands":["status","config","vocab","devices","transcribe","models","update","history except open","help","--version"],
+                "offline_commands":["status","config","vocab","devices","transcribe","models","polish","update","history except open","help","--version"],
                 "live_commands":["record","trigger","pause","ui","history open","quit"]},
             "commands":list,"config_keys":crate::options::keys(),
             "agent_quickstart":["koe-ctl status --json","koe-ctl help --json","koe-ctl config set language ru --json","koe-ctl config set server.enabled true --json",

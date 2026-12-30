@@ -63,7 +63,41 @@ koe-ctl vocab remove GitLab
 
 В настройках нажмите на текущую клавишу и введите сочетание. Отпустите одиночный модификатор для назначения, нажмите Esc для отмены. Windows поддерживает боковые кнопки `Mouse4` и `Mouse5`. В Linux для трея нужен StatusNotifierItem, при отсутствии панели открывайте окно командой `koe-ctl ui settings`.
 
-Раздел `polishing` сохраняет настройки следующего этапа. Скачивание GGUF, запуск модели и отправка текста во внешний API ещё не подключены. Значения `polishing.mode`, `polishing.model`, `polishing.device` и остальных полей перечислены в `koe-ctl config keys --json`. Ноль в `polishing.idle_unload_minutes` отключает автовыгрузку. Ключи API хранятся в профиле. Удалите их перед публикацией вывода `config show`.
+## Полишинг диктовки
+
+В настройках откройте «Полишинг», выберите модель, нажмите «Скачать» и включите правку после диктовки. По умолчанию TinyASR работает самостоятельно. Те же действия доступны через CLI.
+
+```sh
+koe-ctl polish download qwen3-4b --json
+koe-ctl config set polishing.model Qwen3_4B
+koe-ctl config set polishing.mode PunctuationAndFillers
+koe-ctl config set polishing.enabled true
+koe-ctl vocab add GitLab Kubernetes Mac
+koe-ctl polish status --json
+koe-ctl polish text "эээ проверь сборку в гитлабе" --mode fillers --json
+koe-ctl history polish 42 --json
+koe-ctl polish unload --json
+```
+
+| Команда | Действие |
+|---|---|
+| `polish download MODEL` | Скачивает `qwen3-4b` (2,50 ГБ) или `t-lite-2.1` (5,03 ГБ) и подходящую сборку llama.cpp. Проверяет размер и SHA-256 перед установкой |
+| `polish status` | Показывает `models[].installed`, `runtime_installed`, текущую загрузку `progress` и `runtime` с полями `loaded`, `pid`, `backend`, `model`, `fallback` |
+| `polish cancel` | Отменяет текущую загрузку в трее и удаляет временный файл |
+| `polish delete MODEL` | Останавливает активный процесс этой модели и удаляет GGUF. Общий runtime остаётся |
+| `polish unload` | Останавливает дочерний процесс и освобождает память |
+| `polish text TEXT [--mode MODE]` | Возвращает `ok`, `raw`, `text`, `polish_ms`, `model`, `backend`. Не вставляет текст и не создаёт запись |
+| `history polish ID` | Правит исходник из `raw_text` или `text`, сохраняет результат и метаданные. WAV не требуется |
+
+Режим `fillers` (`PunctuationAndFillers`) убирает оговорки и слова-паразиты с сохранением сленга и мата. Режим `punctuation` (`PunctuationOnly`) ограничивает правку пунктуацией, регистром, опечатками и терминами. Для деловой речи выберите `formal` (`Formal`). Для второй модели в конфиге укажите `Tlite21`. Ручная правка доступна и при отключённой автоматической. При `Off` явная команда использует `fillers`. При ошибке правки CLI возвращает код 1, `ok:false`, `error` и исходный текст. Диктовка вставляет результат TinyASR и сохраняет его до обращения к LLM, если история включена.
+
+Запущенный трей обслуживает команды своего профиля через IPC. Без трея команды работают в одном процессе и выгружают модель при выходе. GGUF хранится в `<models_dir>/llm`, [llama.cpp b13833](https://github.com/ggml-org/llama.cpp/releases/tag/b13833) в `<data_dir>/runtime/llama/b13833/<variant>`. Модели [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF) и [T-lite-it-2.1](https://huggingface.co/t-tech/T-lite-it-2.1-GGUF) загружаются с Hugging Face.
+
+Процесс запускается при первом запросе на случайном порту 127.0.0.1. `polishing.device=AutoGpu` использует Vulkan на Windows/Linux или Metal на Apple Silicon. В комплекте загрузки есть CPU-сборка для автоматического перехода при сбое GPU. Для работы только на CPU задайте `Cpu`. При смене устройства или модели старый процесс останавливается. `polishing.idle_unload_minutes` принимает 1, 5, 15 или 0 для постоянного удержания модели после первого запроса.
+
+На Intel Mac используйте внешний OpenAI-совместимый API. В разделе «Полишинг» укажите базовый URL с `/v1`, модель и при необходимости ключ, затем включите `polishing.external_enabled`. В этом режиме провайдер получает текст, язык, словарь и разрешённый настройками заголовок окна. Ключи хранятся в профиле. Удалите их перед публикацией вывода `config show`.
+
+Если при обработке или вставке произошла ошибка, а аудио сохранено, нажмите «↻ Повторить» на пилюле ошибки. Верните фокус в исходное окно до повтора. Koe заново распознает WAV и применит текущие настройки правки и вставки. «✕» закрывает пилюлю. Время показа составляет восемь секунд и продлевается при наведении.
 
 ## Локальный OpenAI-compatible сервер
 

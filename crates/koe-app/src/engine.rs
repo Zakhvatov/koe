@@ -22,11 +22,17 @@ pub enum Job {
     Trim(usize),
     Remove(Option<u64>),
     Rerun(u64, Box<Config>),
+    RerunAndPaste(u64, Box<Config>, ActiveWindow),
     Play(Option<u64>),
     Check,
     Quit,
 }
-pub fn spawn(paths: Paths, proxy: Proxy, limit: usize) -> Sender<Job> {
+pub fn spawn(
+    paths: Paths,
+    proxy: Proxy,
+    limit: usize,
+    polisher: std::sync::Arc<koe_core::polish::Polisher>,
+) -> Sender<Job> {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("koe-asr".into())
@@ -109,6 +115,7 @@ pub fn spawn(paths: Paths, proxy: Proxy, limit: usize) -> Sender<Job> {
                     break;
                 }
                 let mut quit = false;
+                let mut retry_id = None;
                 let result = (|| -> Result<()> {
                     match job {
                         Job::Check => {
@@ -127,7 +134,51 @@ pub fn spawn(paths: Paths, proxy: Proxy, limit: usize) -> Sender<Job> {
                             playback = None;
                             emit(Msg::Played(None));
                             let e = engine.as_ref().context("Модель недоступна")?;
-                            record(&c, e, &mut history, active, &rx, &emit, &mut quit)?
+                            record(
+                                &c,
+                                e,
+                                &mut history,
+                                active,
+                                &rx,
+                                &emit,
+                                &mut quit,
+                                &polisher,
+                                &mut retry_id,
+                            )?
+                        }
+                        Job::RerunAndPaste(id, c, active) => {
+                            playback = None;
+                            emit(Msg::Played(None));
+                            history.reload()?;
+                            retry_id = Some(id);
+                            history.rerun_entry(
+                                id,
+                                &c,
+                                engine.as_ref().context("Модель недоступна")?,
+                            )?;
+                            let e = history
+                                .entries
+                                .iter()
+                                .find(|e| e.id == id)
+                                .context("Запись удалена")?;
+                            let (text, ms, audio_ms) = (e.text.clone(), e.finish_ms, e.audio_ms);
+                            let state = OverlayState {
+                                phase: Phase::Finishing,
+                                ..Default::default()
+                            };
+                            finish(
+                                &c,
+                                &mut history,
+                                Some(id),
+                                &active,
+                                &emit,
+                                &polisher,
+                                state,
+                                text,
+                                ms,
+                                audio_ms,
+                                false,
+                            )?;
                         }
                         Job::Reload => history.reload()?,
                         Job::Trim(n) => history.trim(n)?,
@@ -154,7 +205,11 @@ pub fn spawn(paths: Paths, proxy: Proxy, limit: usize) -> Sender<Job> {
                     Ok(())
                 })();
                 if let Err(e) = result {
-                    emit(Msg::Error(e.to_string()))
+                    if let Some(id) = retry_id.filter(|id| history.wav(*id).is_file()) {
+                        emit(Msg::Retryable(e.to_string(), id))
+                    } else {
+                        emit(Msg::Error(e.to_string()))
+                    }
                 }
                 emit(Msg::Entries(history.entries.clone()));
                 if quit {
@@ -175,6 +230,8 @@ fn record(
     rx: &Receiver<Job>,
     emit: &impl Fn(Msg),
     quit: &mut bool,
+    polisher: &koe_core::polish::Polisher,
+    retry_id: &mut Option<u64>,
 ) -> Result<()> {
     let title = if c.context_window_title {
         active.title.as_str()
@@ -270,8 +327,9 @@ fn record(
         return Ok(());
     }
     emit(Msg::Frame(state.clone()));
-    let finish = Instant::now();
+    let started = Instant::now();
     let id = h.stage(c, title, &pcm)?;
+    *retry_id = id.filter(|_| c.save_audio_recordings);
     let result = match live {
         Some(mut decoder) => catch_unwind(AssertUnwindSafe(|| {
             if end < pcm.len() {
@@ -282,7 +340,7 @@ fn record(
         .map_err(|_| "Ошибка TinyASR".to_owned()),
         None => Err("Ошибка декодера".to_owned()),
     };
-    let ms = finish.elapsed().as_millis() as u64;
+    let ms = started.elapsed().as_millis() as u64;
     if let Some(id) = id {
         h.complete(id, &c.language, result.clone(), ms)?
     }
@@ -290,16 +348,65 @@ fn record(
         return Err(err);
     }
     let text = result.map_err(anyhow::Error::msg)?;
+    finish(
+        c,
+        h,
+        id,
+        &active,
+        emit,
+        polisher,
+        state,
+        text,
+        ms,
+        pcm.len() as u64 / 16,
+        *quit,
+    )
+}
+
+fn finish(
+    c: &Config,
+    h: &mut History,
+    id: Option<u64>,
+    active: &ActiveWindow,
+    emit: &impl Fn(Msg),
+    polisher: &koe_core::polish::Polisher,
+    mut state: OverlayState,
+    mut text: String,
+    ms: u64,
+    audio_ms: u64,
+    quit: bool,
+) -> Result<()> {
+    let title = if c.context_window_title {
+        &active.title
+    } else {
+        ""
+    };
+    if !quit && !text.trim().is_empty() && polisher.available(&c.polishing) {
+        state.phase = Phase::Polishing;
+        state.committed = text.clone();
+        state.partial.clear();
+        state.tail.clear();
+        emit(Msg::Frame(state.clone()));
+        let out = polisher.polish_text(&text, &c.language, &c.polishing, &c.context_vocab, title);
+        if out.ok {
+            if let Some(id) = id {
+                if let Err(e) = h.save_polish(id, &out) {
+                    eprintln!("Koe · история: {e}");
+                }
+            }
+            text = out.text;
+        }
+    }
     let result = koe_platform::ipc::Response::RecordResult {
         id,
         status: if text.is_empty() { "empty" } else { "ok" }.into(),
         text: text.clone(),
-        audio_ms: pcm.len() as u64 / 16,
+        audio_ms,
         finish_ms: ms,
         wav_path: id.filter(|_| c.save_audio_recordings).map(|i| h.wav(i)),
         pasted: !text.is_empty() && c.paste_mode != PasteMode::CopyOnly,
     };
-    if text.is_empty() || *quit {
+    if text.is_empty() || quit {
         state.phase.cancel();
         emit(Msg::Frame(state));
         emit(Msg::Recorded(result));
