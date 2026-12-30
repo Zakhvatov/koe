@@ -27,7 +27,7 @@ pub fn set(on: bool) -> Result<()> {
     let (file, data) = (
         home.join(".config/autostart/koe.desktop"),
         format!(
-            "[Desktop Entry]\nType=Application\nName=Koe\nExec=\"{}\"\n",
+            "[Desktop Entry]\nType=Application\nName=Koe\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\nStartupNotify=false\n",
             exe.replace('%', "%%").replace('"', "\\\"")
         ),
     );
@@ -35,7 +35,9 @@ pub fn set(on: bool) -> Result<()> {
     let (file, data) = (
         home.join("Library/LaunchAgents/dev.koe.agent.plist"),
         format!(
-            r#"<plist version="1.0"><dict><key>Label</key><string>dev.koe.agent</string><key>ProgramArguments</key><array><string>{}</string></array><key>RunAtLoad</key><true/></dict></plist>"#,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Label</key><string>dev.koe.agent</string><key>ProgramArguments</key><array><string>{}</string></array><key>RunAtLoad</key><true/></dict></plist>"#,
             exe.replace('&', "&amp;").replace('<', "&lt;")
         ),
     );

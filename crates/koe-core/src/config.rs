@@ -50,7 +50,27 @@ pub struct Polishing {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct ServerConfig {
+    pub enabled: bool,
+    pub port: u16,
+    pub api_key: String,
+    pub save_to_history: bool,
+}
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: 2610,
+            api_key: String::new(),
+            save_to_history: true,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Config {
+    #[serde(default)]
+    pub server: ServerConfig,
     pub hotkey: HotkeyBinding,
     pub history_hotkey: Option<HotkeyBinding>,
     pub language: String,
@@ -103,6 +123,7 @@ impl Default for Config {
             auto_check_updates: true,
             update_repo: "d0kur0/koe".into(),
             autostart: false,
+            server: ServerConfig::default(),
             save_history: true,
             history_limit: 50,
             save_audio_recordings: true,
@@ -156,6 +177,7 @@ pub fn atomic(path: &Path, write: impl FnOnce(&mut fs::File) -> Result<()>) -> R
 }
 impl Config {
     fn validate(&self) -> Result<()> {
+        ensure!(self.server.port >= 1024, "server.port: 1024..65535");
         ensure!(
             matches!(self.language.as_str(), "ru" | "en" | "uk")
                 && (1..=8).contains(&self.beam)

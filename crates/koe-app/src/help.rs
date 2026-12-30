@@ -240,7 +240,7 @@ pub fn print(args: &[&str], json_mode: bool) -> Result<()> {
                 "offline_commands":["status","config","vocab","devices","transcribe","models","update","history except open","help","--version"],
                 "live_commands":["record","trigger","pause","ui","history open","quit"]},
             "commands":list,"config_keys":crate::options::keys(),
-            "agent_quickstart":["koe-ctl status --json","koe-ctl help --json","koe-ctl config set language ru --json",
+            "agent_quickstart":["koe-ctl status --json","koe-ctl help --json","koe-ctl config set language ru --json","koe-ctl config set server.enabled true --json",
                 "koe-ctl vocab add GitLab MCP --json","koe-ctl record start --json && koe-ctl record stop --wait --json",
                 "koe-ctl transcribe voice.ogg --lang ru --json"]
         });

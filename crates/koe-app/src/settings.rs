@@ -32,6 +32,7 @@ pub struct Controls {
     notice: String,
 }
 pub struct View<'a> {
+    pub server_error: Option<&'a str>,
     pub entries: &'a [Entry],
     pub info: &'a str,
     pub hot_error: &'a str,
@@ -593,9 +594,54 @@ impl Controls {
             ui.horizontal(|ui| {
                 ui.checkbox(&mut c.overlay.show_timer, "Таймер");
                 ui.checkbox(&mut c.overlay.show_window_ctx, "Бейдж окна");
-                ui.checkbox(&mut c.autostart, "Запускать при входе");
+                ui.checkbox(&mut c.autostart, "Автозапуск в трей при входе в систему");
             });
         });
+        card(
+            ui,
+            "Локальный API-сервер (OpenAI-compatible)",
+            |ui| {
+                let s = &mut c.server;
+                ui.horizontal(|ui| {
+                    ui.checkbox(
+                        &mut s.enabled,
+                        "Включить локальный сервер (для Orca и других приложений)",
+                    );
+                    ui.label("Порт");
+                    ui.add(egui::DragValue::new(&mut s.port).range(1024..=65535));
+                });
+                ui.horizontal(|ui| {
+                    let url = crate::server::url(s.port);
+                    if ui.button("Копировать URL").clicked() {
+                        ui.ctx().copy_text(url.clone());
+                    }
+                    if !s.enabled {
+                        ui.colored_label(p.sub, "Выключен");
+                    } else if let Some(error) = v.server_error {
+                        ui.colored_label(p.error, error);
+                    } else {
+                        ui.colored_label(p.ok, format!("Слушает {url}"));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("API-ключ");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut s.api_key)
+                            .password(true)
+                            .desired_width(345.)
+                            .hint_text("Необязательно — пусто для доступа без ключа"),
+                    );
+                });
+                ui.add_enabled(
+                    c.save_history,
+                    egui::Checkbox::new(
+                        &mut s.save_to_history,
+                        "Сохранять API-запросы в историю Koe",
+                    ),
+                )
+                .on_hover_text("Сохраняет текст и WAV при включённой истории");
+            },
+        );
         card(ui, "Обновления", |ui| {
             ui.horizontal(|ui| {
                 ui.colored_label(p.sub, format!("v{}", env!("CARGO_PKG_VERSION")));
@@ -847,6 +893,7 @@ pub fn smoke(tab: usize, dark: bool, scale: f32, path: &std::path::Path) -> Resu
     })
     .collect::<Vec<_>>();
     let v = View {
+        server_error: None,
         entries: &entries,
         info: "en-ru-uk · 134 мс · AVX-512 VNNI",
         hot_error: "",
@@ -858,15 +905,19 @@ pub fn smoke(tab: usize, dark: bool, scale: f32, path: &std::path::Path) -> Resu
         updates: &Default::default(),
     };
     let mut config = Config::default();
-    let size =
-        winit::dpi::PhysicalSize::new((810. * scale).round() as u32, (820. * scale).round() as u32);
+    // Include all general settings in the documentation capture.
+    let height = if tab == 0 { 1010. } else { 820. };
+    let size = winit::dpi::PhysicalSize::new(
+        (810. * scale).round() as u32,
+        (height * scale).round() as u32,
+    );
     let mut buf = vec![0; (size.width * size.height) as usize];
     let mut canvas = crate::paint::Canvas::default();
     for _ in 0..2 {
         let mut raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                vec2(810., 820.),
+                vec2(810., height),
             )),
             ..Default::default()
         };

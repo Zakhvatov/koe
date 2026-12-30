@@ -35,6 +35,18 @@ fn config_and_vocab() {
     let tmp = tempfile::tempdir().unwrap();
     let call = |args: &[&str]| run(&tmp, args, true);
     call(&["config", "set", "language", "en"]);
+    assert_eq!(call(&["config", "get", "server.port"])["value"], 2610);
+    for port in ["1023", "65536"] {
+        run(&tmp, &["config", "set", "server.port", port], false);
+    }
+    call(&["config", "set", "server.api_key", "test-only"]);
+    call(&["config", "set", "server.enabled", "true"]);
+    let status = call(&["status"]);
+    assert_eq!(status["server"]["enabled"], true);
+    assert_eq!(status["server"]["auth_required"], true);
+    assert!(!status.to_string().contains("test-only"));
+    call(&["config", "set", "server.api_key", "off"]);
+    assert_eq!(call(&["status"])["server"]["auth_required"], false);
     assert_eq!(call(&["config", "get", "language"])["value"], "en");
     run(&tmp, &["config", "set", "threads", "9"], false);
     call(&["config", "set", "history_hotkey", "off"]);

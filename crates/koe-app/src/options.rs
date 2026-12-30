@@ -34,6 +34,14 @@ const KEYS: &[(&str, &str, &str)] = &[
     ("overlay.show_timer", "boolean", "true|false"),
     ("overlay.done_flash_ms", "integer", "0..9223372036854775807"),
     ("autostart", "boolean", "true|false"),
+    ("server.enabled", "boolean", "true|false"),
+    ("server.port", "integer", "1024..65535"),
+    (
+        "server.api_key",
+        "string",
+        "Bearer key, empty|off|none to disable",
+    ),
+    ("server.save_to_history", "boolean", "true|false"),
     ("save_history", "boolean", "true|false"),
     ("save_audio_recordings", "boolean", "true|false"),
     ("history_limit", "integer", "10..500"),
@@ -155,6 +163,13 @@ pub fn set(c: &mut Config, k: &str, s: &str) -> Result<()> {
             c.language = s.into()
         }
         "context_vocab" => c.context_vocab = s.into(),
+        "server.api_key" => {
+            c.server.api_key = if matches!(s, "off" | "none") {
+                String::new()
+            } else {
+                s.into()
+            }
+        }
         "context_score" => {
             let v = s.parse()?;
             ensure!((0.0..=5.).contains(&v), "score: 0..5");
@@ -176,6 +191,7 @@ pub fn set(c: &mut Config, k: &str, s: &str) -> Result<()> {
                         "threads" => (0..=8).contains(&n),
                         "beam" => (1..=8).contains(&n),
                         "history_limit" => (10..=500).contains(&n),
+                        "server.port" => (1024..=65535).contains(&n),
                         _ => n >= 0,
                     };
                     if !valid {

@@ -59,6 +59,24 @@ koe-ctl vocab remove GitLab
 
 `config reset` возвращает значения по умолчанию, `vocab clear` очищает словарь. Команды работают без трея. Если активен тот же профиль, клиент запрашивает перечитывание данных (`reloaded`). Изменение `autostart` затрагивает ОС.
 
+## Локальный OpenAI-compatible сервер
+
+Запустите Koe в трее. В Orca Desktop выберите **Настройки → Голос → Облако → OpenAI-compatible**. Для Orca и других приложений укажите URL `http://127.0.0.1:2610/v1`, модель `koe` и любой ключ, если клиент требует его. При заданном `server.api_key` используйте этот ключ для всех запросов в заголовке `Authorization: Bearer <ключ>`.
+
+```sh
+koe-ctl config set server.enabled true
+koe-ctl status --json
+curl http://127.0.0.1:2610/healthz
+curl http://127.0.0.1:2610/v1/models
+curl -F model=koe -F language=en -F file=@speech.wav http://127.0.0.1:2610/v1/audio/transcriptions
+```
+
+Сервер выключен по умолчанию. Изменения `server.enabled` и `server.port` (1024–65535) применяются сразу. В `status --json` проверьте `server.listening`, `server.url`, `server.error` и `server.auth_required`. Без ключа доступ есть у всех локальных процессов. Задайте ключ в окне настроек. Он хранится в профиле в открытом виде. Для отключения проверки используйте `koe-ctl config set server.api_key off`.
+
+Обязательное поле multipart — `file`. Лимит тела запроса 50 МиБ, длительность до часа. Для PCM/float WAV достаточно Koe, для WebM, OGG, Opus, MP3, M4A и FLAC нужен ffmpeg в PATH. Имя `model` произвольное. Язык `language` по умолчанию берётся из настроек, поддерживаются `ru`, `en`, `uk` и локали вроде `en-US`. Поле `prompt` дополняет словарь на один запрос. Значения `response_format` — `json` (по умолчанию), `verbose_json`, `text`, `srt`, `vtt`.
+
+При включённых `save_history` и `server.save_to_history` Koe сохраняет текст и WAV 16 кГц с пометкой API, включая случаи, когда запись микрофона в историю отключена. Для отключения истории API выполните `koe-ctl config set server.save_to_history false`.
+
 ## Транскрибация файлов
 
 ```sh

@@ -68,9 +68,9 @@ pub fn spawn(paths: Paths, proxy: Proxy, limit: usize) -> Sender<Job> {
                     )))
                 })
             };
-            let load = || -> Result<Engine> {
+            let load = || -> Result<std::sync::Arc<Engine>> {
                 download()?;
-                let engine = Engine::load(&paths.models)?;
+                let engine = std::sync::Arc::new(Engine::load(&paths.models)?);
                 emit(Msg::Ready(
                     format!(
                         "en-ru-uk · {} мс · {}\n{}",
@@ -78,7 +78,7 @@ pub fn spawn(paths: Paths, proxy: Proxy, limit: usize) -> Sender<Job> {
                         engine.simd,
                         paths.models.display()
                     ),
-                    engine.simd.clone(),
+                    engine.clone(),
                 ));
                 Ok(engine)
             };

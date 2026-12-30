@@ -7,6 +7,7 @@ mod help;
 mod options;
 mod overlay;
 mod paint;
+mod server;
 mod settings;
 mod tray;
 use anyhow::{Context, Result};
@@ -51,7 +52,7 @@ enum Msg {
     Started,
     Hot(hotkey::Event),
     Menu(String),
-    Ready(String, String),
+    Ready(String, std::sync::Arc<koe_core::asr::Engine>),
     Info(String),
     Error(String),
     Last(String),
@@ -85,6 +86,7 @@ struct App {
     cli: Cli,
     keys: Option<hotkey::Handle>,
     worker: Option<Sender<Job>>,
+    server: server::Api,
     tray: Option<tray::Tray>,
     settings: Option<settings::Settings>,
     pill: Option<overlay::Pill>,
@@ -138,6 +140,7 @@ impl App {
         }
         self.dark = is_dark(&self.c);
         self.c.save(&self.path)?;
+        self.server.configure(&self.c);
         self.redraw();
         self.status();
         Ok(())
@@ -387,8 +390,9 @@ impl App {
                 self.info = info;
                 self.redraw()
             }
-            Msg::Ready(info, simd) => {
-                self.simd = simd;
+            Msg::Ready(info, engine) => {
+                self.simd = engine.simd.clone();
+                self.server.ready(engine);
                 self.until = None;
                 if let Some(p) = &mut self.pill {
                     p.hide()
@@ -535,11 +539,14 @@ impl App {
                 let _ = p.send_event(Msg::Check(true));
             });
         }
+        let data = paths.data.clone();
         self.worker = Some(engine::spawn(
             paths,
             self.proxy.clone(),
             self.c.history_limit,
         ));
+        self.server = server::Api::new(data, self.worker.clone());
+        self.server.configure(&self.c);
         Ok(())
     }
     fn fail(&mut self, el: &ActiveEventLoop, e: anyhow::Error) {
@@ -585,6 +592,7 @@ impl ApplicationHandler<Msg> for App {
             let old = self.c.clone();
             let info = &self.info;
             let view = settings::View {
+                server_error: self.server.error.as_deref(),
                 entries: &self.entries,
                 info,
                 hot_error: &self.hot_error,
@@ -731,6 +739,7 @@ fn run(console: bool) -> Result<()> {
         cli,
         keys: None,
         worker: None,
+        server: Default::default(),
         tray: None,
         settings: None,
         pill: None,

@@ -16,6 +16,7 @@ impl App {
             Status => {
                 return Ok(Some(Response::Status {
                     fields: json!({
+                    "server":self.server.status(&self.c.server),
                     "running":true,"version":env!("CARGO_PKG_VERSION"),"phase":format!("{:?}",self.state.phase),
                     "language":self.c.language,"beam":self.c.beam,"threads":self.c.threads,"paused":paused,
                     "ready":self.ready,"simd":self.simd,"hotkey":options::binding(&self.c.hotkey),
@@ -48,6 +49,7 @@ impl App {
                     self.send(Job::Trim(c.history_limit))
                 }
                 self.c = c;
+                self.server.configure(&self.c);
                 self.dark = is_dark(&self.c);
                 if let Some(s) = &mut self.settings {
                     s.controls.capture = None;

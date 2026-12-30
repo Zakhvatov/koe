@@ -6,31 +6,61 @@ pub fn decode(path: &str) -> Result<Vec<f32>> {
     let mut bytes = Vec::new();
     if path == "-" {
         std::io::stdin().read_to_end(&mut bytes)?;
-        return wav(&bytes);
+        return wav(&bytes, false);
     }
     let path = Path::new(path).canonicalize().context("audio path")?;
     let mut f = std::fs::File::open(&path)?;
     f.by_ref().take(12).read_to_end(&mut bytes)?;
     if bytes.starts_with(b"RIFF") && bytes.get(8..) == Some(b"WAVE") {
         f.read_to_end(&mut bytes)?;
-        return wav(&bytes);
+        return wav(&bytes, false);
     }
+    ffmpeg(&path, false)
+}
+
+pub fn upload(bytes: &[u8], filename: &str) -> Result<Vec<f32>> {
+    use std::io::Write;
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+        return wav(bytes, true);
+    }
+    let ext = Path::new(filename)
+        .extension()
+        .and_then(|v| v.to_str())
+        .filter(|s| s.len() <= 8 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .map(|s| format!(".{s}"))
+        .unwrap_or_default();
+    let mut tmp = tempfile::Builder::new().suffix(&ext).tempfile()?;
+    tmp.write_all(bytes)?;
+    ffmpeg(tmp.path(), true)
+}
+
+fn ffmpeg(path: &Path, upload: bool) -> Result<Vec<f32>> {
     let mut cmd = Command::new("ffmpeg");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
+    // Exclude playlist and concat demuxers that could read other local files.
+    if upload {
+        cmd.args([
+            "-format_whitelist",
+            "matroska,webm,ogg,mp3,mov,mp4,m4a,3gp,3g2,mj2,flac,wav,aac",
+        ]);
+    }
+    cmd.args([
+        "-nostdin",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+    ])
+    .arg(path);
+    if upload {
+        cmd.args(["-t", "3601"]);
+    }
     let out = cmd
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-protocol_whitelist",
-            "file,pipe",
-            "-i",
-        ])
-        .arg(path)
         .args([
             "-vn",
             "-ac",
@@ -50,10 +80,10 @@ pub fn decode(path: &str) -> Result<Vec<f32>> {
         "ffmpeg: {}",
         String::from_utf8_lossy(&out.stderr).trim()
     );
-    wav(&out.stdout)
+    wav(&out.stdout, upload)
 }
 
-fn wav(bytes: &[u8]) -> Result<Vec<f32>> {
+fn wav(bytes: &[u8], upload: bool) -> Result<Vec<f32>> {
     ensure!(
         bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE"),
         "Expected WAV"
@@ -97,6 +127,12 @@ fn wav(bytes: &[u8]) -> Result<Vec<f32>> {
         "Invalid WAV format"
     );
     let data = data.context("WAV data")?;
+    if upload {
+        ensure!(
+            (data.len() / short(12)) as u64 <= rate as u64 * 3600,
+            "Audio exceeds one hour"
+        );
+    }
     ensure!(
         !data.is_empty() && data.len() % short(12) == 0,
         "Invalid WAV frames"
@@ -139,7 +175,7 @@ fn float_stereo() -> Result<()> {
         w.write_sample(0.5f32)?
     }
     w.finalize()?;
-    let pcm = wav(buf.get_ref())?;
+    let pcm = wav(buf.get_ref(), false)?;
     assert_eq!(pcm.len(), 160);
     assert!((pcm[159] - 0.5).abs() < 0.001);
     Ok(())

@@ -110,7 +110,8 @@ fn execute(args: &[&str], cli: &Cli) -> Result<Value> {
                     Ok(v)
                 }
                 None => Ok(
-                    json!({"running":false,"version":VERSION,"config_path":p.config,"models_ready":ready()}),
+                    json!({"running":false,"version":VERSION,"config_path":p.config,"models_ready":ready(),
+                        "server":crate::server::Api::default().status(&Config::load(&p.config)?.server)}),
                 ),
             }
         }

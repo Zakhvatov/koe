@@ -83,6 +83,12 @@ koe-ctl transcribe voice.ogg --lang ru --json
 
 [Client paths, commands and IPC protocol (Russian)](docs/CLI.md)
 
+## Local OpenAI-compatible server
+
+Start Koe in the tray and enable the server under General or run `koe-ctl config set server.enabled true`. In Orca Desktop, open **Settings → Voice → Cloud → OpenAI-compatible**. For Orca and other clients, set the base URL to `http://127.0.0.1:2610/v1` and the model to `koe`. Enter any placeholder if a key is required, or use the key you configured in Koe.
+
+The server shares the loaded model. By default, Koe saves the transcript and WAV while both history settings are enabled. See [requests and options](docs/CLI.md#локальный-openai-compatible-сервер).
+
 ## Screenshots
 
 <details>
