@@ -96,21 +96,27 @@ koe-ctl transcribe voice.ogg --lang ru --json
 <details>
 <summary>Оверлей</summary>
 
-<img src="docs/assets/overlay-dark.png" width="48%" alt="overlay-dark">
-<img src="docs/assets/overlay-light.png" width="48%" alt="overlay-light">
+<img src="docs/assets/overlay-dark.png" width="48%" alt="Диктовка в тёмной теме">
+<img src="docs/assets/overlay-light.png" width="48%" alt="Диктовка в светлой теме">
+
+| Полировка | Ошибка с повтором |
+| --- | --- |
+| <img src="docs/assets/overlay-polishing.png" alt="Пилюля полировки"> | <img src="docs/assets/overlay-error-retry.png" alt="Ошибка диктовки с кнопкой Повторить"> |
 </details>
 
 <details>
 <summary>Настройки</summary>
 
-<img src="docs/assets/settings-general-dark.png" width="80%" alt="settings-general-dark">
+| Основное | Словарь | Полишинг |
+| --- | --- | --- |
+| <img src="docs/assets/settings-general-dark.png" alt="Основные настройки"> | <img src="docs/assets/settings-dictionary-dark.png" alt="Словарь терминов"> | <img src="docs/assets/settings-polishing-dark.png" alt="Полишинг с установленной Qwen3-4B"> |
 </details>
 
 <details>
 <summary>История</summary>
 
-<img src="docs/assets/settings-history-dark.png" width="48%" alt="settings-history-dark">
-<img src="docs/assets/settings-history-light.png" width="48%" alt="settings-history-light">
+<img src="docs/assets/settings-history-dark.png" width="48%" alt="История с отполированной записью в тёмной теме">
+<img src="docs/assets/settings-history-light.png" width="48%" alt="История с отполированной записью в светлой теме">
 </details>
 
 ## Сборка и документация

@@ -96,21 +96,27 @@ The server shares the loaded model. By default, Koe saves the transcript and WAV
 <details>
 <summary>Overlay</summary>
 
-<img src="docs/assets/overlay-dark.png" width="48%" alt="overlay-dark">
-<img src="docs/assets/overlay-light.png" width="48%" alt="overlay-light">
+<img src="docs/assets/overlay-dark.png" width="48%" alt="Dictation in dark mode">
+<img src="docs/assets/overlay-light.png" width="48%" alt="Dictation in light mode">
+
+| Polishing | Error with retry |
+| --- | --- |
+| <img src="docs/assets/overlay-polishing.png" alt="Polishing pill"> | <img src="docs/assets/overlay-error-retry.png" alt="Dictation error with a Retry button"> |
 </details>
 
 <details>
 <summary>Settings</summary>
 
-<img src="docs/assets/settings-general-dark.png" width="80%" alt="settings-general-dark">
+| General | Dictionary | Polishing |
+| --- | --- | --- |
+| <img src="docs/assets/settings-general-dark.png" alt="General settings"> | <img src="docs/assets/settings-dictionary-dark.png" alt="Dictionary of terms"> | <img src="docs/assets/settings-polishing-dark.png" alt="Polishing with Qwen3-4B installed"> |
 </details>
 
 <details>
 <summary>History</summary>
 
-<img src="docs/assets/settings-history-dark.png" width="48%" alt="settings-history-dark">
-<img src="docs/assets/settings-history-light.png" width="48%" alt="settings-history-light">
+<img src="docs/assets/settings-history-dark.png" width="48%" alt="Polished entry in dark history">
+<img src="docs/assets/settings-history-light.png" width="48%" alt="Polished entry in light history">
 </details>
 
 ## Build and documentation
