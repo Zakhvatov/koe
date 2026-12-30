@@ -174,15 +174,19 @@ impl Pill {
         let _ = window.set_cursor_hittest(false);
         #[cfg(target_os = "macos")]
         unsafe {
-            use objc::{msg_send, runtime::Object, sel, sel_impl};
+            use objc::{
+                msg_send,
+                runtime::{Object, NO, YES},
+                sel, sel_impl,
+            };
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
             if let RawWindowHandle::AppKit(h) = window.window_handle()?.as_raw() {
                 let view = h.ns_view.as_ptr() as *mut Object;
                 let ns: *mut Object = msg_send![view, window];
-                let _: () = msg_send![ns,setIgnoresMouseEvents:true];
+                let _: () = msg_send![ns,setIgnoresMouseEvents:YES];
                 let _: () = msg_send![ns,setLevel:3isize];
-                let _: () = msg_send![ns,setOpaque:false];
-                let _: () = msg_send![ns,setHidesOnDeactivate:false];
+                let _: () = msg_send![ns,setOpaque:NO];
+                let _: () = msg_send![ns,setHidesOnDeactivate:NO];
             }
         }
         #[cfg(not(windows))]
@@ -216,13 +220,17 @@ impl Pill {
         let _ = self.window.set_cursor_hittest(active);
         #[cfg(target_os = "macos")]
         unsafe {
-            use objc::{msg_send, runtime::Object, sel, sel_impl};
+            use objc::{
+                msg_send,
+                runtime::{Object, NO, YES},
+                sel, sel_impl,
+            };
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
             if let Ok(handle) = self.window.window_handle() {
                 if let RawWindowHandle::AppKit(h) = handle.as_raw() {
                     let view = h.ns_view.as_ptr() as *mut Object;
                     let ns: *mut Object = msg_send![view, window];
-                    let ignores = !active;
+                    let ignores = if active { NO } else { YES };
                     let _: () = msg_send![ns,setIgnoresMouseEvents:ignores];
                 }
             }
