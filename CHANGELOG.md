@@ -1,0 +1,50 @@
+## 1.0.0 (2026-12-30)
+
+### Features
+
+* Koe desktop app and AI-first CLI ([1350aa9](https://github.com/d0kur0/koe/commit/1350aa963b0eb6148493244dc57e853d4d70ecca))
+
+### Bug Fixes
+
+* **asr:** avoid usize underflow in aarch64 i8mm kernel column offset ([b9c5663](https://github.com/d0kur0/koe/commit/b9c5663d7fb842166ff1421887bc23299b96c4cb))
+
+
+### Что скачать
+
+| Система | Какой файл выбрать |
+| :--- | :--- |
+| macOS — Apple Silicon (M1 / M2 / M3 / M4, с 2020 года) (.dmg) | [Koe-1.0.0-macos-arm64.dmg](https://github.com/d0kur0/koe/releases/download/v1.0.0/Koe-1.0.0-macos-arm64.dmg) |
+| macOS — Intel (старые Mac до 2020 года) (.dmg) | [Koe-1.0.0-macos-x64.dmg](https://github.com/d0kur0/koe/releases/download/v1.0.0/Koe-1.0.0-macos-x64.dmg) |
+| Windows 10 / 11 (64-bit, установщик .exe) | [Koe-1.0.0-windows-x64-setup.exe](https://github.com/d0kur0/koe/releases/download/v1.0.0/Koe-1.0.0-windows-x64-setup.exe) |
+| Windows 10 / 11 (64-bit, портативный архив .zip) | [Koe-1.0.0-windows-x64.zip](https://github.com/d0kur0/koe/releases/download/v1.0.0/Koe-1.0.0-windows-x64.zip) |
+| Linux — Ubuntu / Debian / Mint (x64, .deb) | [Koe-1.0.0-linux-x64.deb](https://github.com/d0kur0/koe/releases/download/v1.0.0/Koe-1.0.0-linux-x64.deb) |
+| Linux — универсальный архив (x64, .tar.gz) | [Koe-1.0.0-linux-x64.tar.gz](https://github.com/d0kur0/koe/releases/download/v1.0.0/Koe-1.0.0-linux-x64.tar.gz) |
+| Linux — универсальный архив (ARM64, .tar.gz) | [Koe-1.0.0-linux-arm64.tar.gz](https://github.com/d0kur0/koe/releases/download/v1.0.0/Koe-1.0.0-linux-arm64.tar.gz) |
+
+**Как узнать, какой у вас Mac** — откройте  → «Об этом Mac». Для чипа Apple выберите arm64, для процессора Intel — x64.
+
+Перед установкой сверьте SHA-256 файла с [SHA256SUMS.txt](https://github.com/d0kur0/koe/releases/download/v1.0.0/SHA256SUMS.txt).
+
+### Первый запуск на macOS
+
+Откройте DMG и перетащите Koe.app в «Программы». Приложение подписано ad-hoc без notarization. Если macOS блокирует проверенную копию, снимите карантин в Терминале.
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Koe.app
+```
+
+Если прав недостаточно, повторите команду с sudo. При вводе пароля символы не отображаются.
+
+```sh
+sudo xattr -dr com.apple.quarantine /Applications/Koe.app
+```
+
+В системных настройках разрешите Koe доступ к микрофону («Микрофон») и «Универсальный доступ» (Accessibility).
+
+### Первый запуск на Windows
+
+Установщик добавляет koe-ctl в PATH пользователя. Откройте новый терминал. У Koe нет сертификата издателя. Для проверенного файла в SmartScreen выберите «Подробнее» → «Выполнить в любом случае».
+
+### Запуск на Linux
+
+Установите .deb через sudo apt install ./Koe-1.0.0-linux-x64.deb или распакуйте .tar.gz и запустите ./koe. Нужны AppIndicator и libxkbcommon-x11-0. В Wayland привяжите `koe-ctl trigger toggle` к системному сочетанию клавиш.
