@@ -243,7 +243,14 @@ fn execute(args: &[&str], cli: &Cli) -> Result<Value> {
             let (text, words) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 engine.transcript(&c, &title, &pcm)
             }))
-            .map_err(|_| anyhow::anyhow!("TinyASR inference failed"))??;
+            .map_err(|payload| {
+                let msg = payload
+                    .downcast_ref::<&str>()
+                    .copied()
+                    .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                    .unwrap_or("non-string panic payload");
+                anyhow::anyhow!("TinyASR inference failed: {msg}")
+            })??;
             let elapsed = start.elapsed().as_secs_f64().max(1e-9);
             let seconds = pcm.len() as f64 / 16000.;
             let ms = (elapsed * 1000.) as u64;

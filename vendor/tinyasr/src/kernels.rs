@@ -1829,20 +1829,21 @@ impl Quant {
         #[allow(unsafe_code)]
         if path == Path::Mmla && (p1 - p0 == 1 || p1 - p0 == 2) && (2 * p1) <= m && g % 16 == 0 && k % g == 0 {
             let pairs = p1 - p0;
-            let o0 = (2 * p0 - r0) * stride - c0;
+            let r_off = (2 * p0 - r0) * stride;
             assert!(act.q.len() >= pairs * 2 * k && act.s.len() >= pairs * ng * 4);
             while jp + 2 <= jp1 && (jp + 2) * 8 <= n {
                 let j0 = jp * 8;
+                let off = r_off + (j0 - c0);
                 let w0 = &self.w[jp * pb..(jp + 1) * pb];
                 let w1 = &self.w[(jp + 1) * pb..(jp + 2) * pb];
                 let sw0 = &self.s[jp * ng * 8..(jp + 1) * ng * 8];
                 let sw1 = &self.s[(jp + 1) * ng * 8..(jp + 2) * ng * 8];
-                assert!(o0 + j0 + (2 * pairs - 1) * stride + 16 <= out.len());
+                assert!(off + (2 * pairs - 1) * stride + 16 <= out.len());
                 assert!(w0.len() >= k * if self.int4 { 4 } else { 8 } && w1.len() >= k * if self.int4 { 4 } else { 8 });
                 assert!(sw0.len() >= ng * 8 && sw1.len() >= ng * 8);
                 // SAFETY: all slices and bounds are asserted above; i8mm is enabled on Path::Mmla.
                 unsafe {
-                    let op = out[o0 + j0..].as_mut_ptr();
+                    let op = out[off..].as_mut_ptr();
                     let bp = bias[j0..].as_ptr();
                     for pp in 0..pairs {
                         let qa = act.q.as_ptr().add(pp * 2 * k);
@@ -5413,6 +5414,22 @@ mod x86 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_arch = "aarch64")]
+    #[test]
+    fn mmla_block_with_column_split_and_zero_row_offset() {
+        if !std::arch::is_aarch64_feature_detected!("i8mm") {
+            return;
+        }
+
+        let (n, k, group) = (24, 16, 16);
+        let q = Quant::with_layout(n, k, group, true, Lay::Pair, |_, _| 1, |_, _| 0.01);
+        let act = pack_act(&vec![1.0; 2 * k], 2, k, group);
+        let bias = vec![0.0; n];
+        let mut out = vec![0.0; 2 * (n - 8)];
+
+        q.block(Path::Mmla, &act, 0, 1, 2, 1, 3, &bias, &mut out, 0, 8, n - 8);
+    }
 
     fn rnd(seed: &mut u64) -> f32 {
         *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
