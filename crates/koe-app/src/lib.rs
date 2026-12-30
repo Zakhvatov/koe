@@ -6,9 +6,9 @@ mod fonts;
 mod help;
 mod options;
 mod overlay;
-mod paint;
 mod server;
 mod settings;
+#[cfg_attr(target_os = "linux", path = "linux_tray.rs")]
 mod tray;
 use anyhow::{Context, Result};
 use engine::Job;
@@ -25,9 +25,8 @@ use std::{
 };
 use winit::{
     application::ApplicationHandler,
-    event::{ElementState, WindowEvent},
+    event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
-    keyboard::{Key, NamedKey},
     window::WindowId,
 };
 type Proxy = EventLoopProxy<Msg>;
@@ -52,6 +51,7 @@ enum Msg {
     Started,
     Hot(hotkey::Event),
     Menu(String),
+    Ui(settings::Action),
     Ready(String, std::sync::Arc<koe_core::asr::Engine>),
     Info(String),
     Error(String),
@@ -107,7 +107,10 @@ struct App {
 }
 impl App {
     fn busy(&self) -> bool {
-        matches!(self.state.phase, Phase::Listening | Phase::Finishing)
+        matches!(
+            self.state.phase,
+            Phase::Listening | Phase::Finishing | Phase::Polishing
+        )
     }
     fn send(&self, j: Job) {
         if let Some(tx) = &self.worker {
@@ -119,10 +122,13 @@ impl App {
     }
     fn redraw(&self) {
         if let Some(s) = &self.settings {
-            s.window.request_redraw()
+            s.refresh(self)
         }
     }
     fn save(&mut self, old: Config) -> Result<()> {
+        self.apply(old, true)
+    }
+    fn apply(&mut self, old: Config, refresh: bool) -> Result<()> {
         if old == self.c {
             return Ok(());
         }
@@ -132,6 +138,15 @@ impl App {
                 self.error(e)
             }
         }
+        if let Err(e) = self.c.save(&self.path) {
+            if old.autostart != self.c.autostart {
+                if let Err(rollback) = autostart::set(old.autostart) {
+                    self.error(rollback);
+                }
+            }
+            self.c = old;
+            return Err(e);
+        }
         if old.history_limit != self.c.history_limit {
             self.send(Job::Trim(self.c.history_limit))
         }
@@ -139,37 +154,49 @@ impl App {
             self.rebind()
         }
         self.dark = is_dark(&self.c);
-        self.c.save(&self.path)?;
         self.server.configure(&self.c);
-        self.redraw();
+        if refresh {
+            self.redraw();
+        }
         self.status();
         Ok(())
     }
     fn rebind(&self) {
         if let Some(k) = &self.keys {
-            k.lock().unwrap().update(
-                &self.c,
-                self.tray.as_ref().is_some_and(|t| t.pause.is_checked()),
-            )
+            k.lock()
+                .unwrap()
+                .update(&self.c, self.tray.as_ref().is_some_and(|t| t.paused()))
         }
     }
     fn open(&mut self, el: &ActiveEventLoop, tab: usize) -> Result<()> {
         if let Some(s) = self.settings.as_mut() {
-            s.controls.tab = tab;
-            s.window.set_minimized(false);
-            s.window.focus_window();
-            s.window.request_redraw();
+            if let Some(keys) = &self.keys {
+                keys.lock().unwrap().cancel();
+            }
+            s.select(tab);
+            s.focus();
         } else {
             self.previous = window::active().map_or(0, |w| w.handle);
-            self.settings = Some(settings::Settings::new(el, tab)?);
+            self.settings = Some(settings::Settings::new(el, tab, self)?);
         }
         Ok(())
+    }
+    fn close_settings(&mut self) {
+        if let Some(k) = &self.keys {
+            k.lock().unwrap().cancel();
+        }
+        if let Some(window) = self.settings.take() {
+            drop(window);
+            #[cfg(windows)]
+            settings::release_heap();
+        }
     }
     fn status(&mut self) {
         use brand::TrayStatus::{Busy, Idle, Recording};
         let (text, mode) = match self.state.phase {
             Phase::Listening => ("идёт запись", Recording),
             Phase::Finishing => ("обработка…", Busy),
+            Phase::Polishing => ("полировка…", Busy),
             Phase::DownloadingModels => ("загрузка модели…", Busy),
             _ if self.updates.progress.is_some() => ("загрузка обновления…", Busy),
             Phase::Error => (&self.state.message[..], Busy),
@@ -237,6 +264,7 @@ impl App {
     }
     fn event(&mut self, el: &ActiveEventLoop, msg: Msg) -> Result<()> {
         match msg {
+            Msg::Ui(action) => self.ui(action)?,
             Msg::Check(auto) => {
                 if self.updates.checking
                     || self.updates.progress.is_some()
@@ -264,8 +292,7 @@ impl App {
                             .clone()
                             .unwrap_or_else(|| "Установлена последняя версия".into());
                         if let Some(t) = &self.tray {
-                            t.updates
-                                .set_text(title.as_deref().unwrap_or("Проверить обновления"))
+                            t.updates(title.as_deref().unwrap_or("Проверить обновления"))
                         }
                         self.updates.release = release;
                     }
@@ -339,17 +366,30 @@ impl App {
                 self.hot_error = s;
                 self.redraw()
             }
+            Msg::Hot(hotkey::Event::Preview(mods)) => {
+                if let Some(s) = &mut self.settings {
+                    s.preview = mods;
+                }
+                self.redraw();
+            }
+            Msg::Hot(hotkey::Event::Cancelled) => {
+                if let Some(s) = &mut self.settings {
+                    s.capture = None;
+                }
+                self.redraw();
+            }
             Msg::Hot(hotkey::Event::Captured(history, b)) => {
                 if let Some(s) = &mut self.settings {
-                    s.controls.capture = None;
+                    if s.capture.take() != Some(history) {
+                        return Ok(());
+                    }
                     let old = self.c.clone();
                     if history {
                         self.c.history_hotkey = Some(b)
                     } else {
                         self.c.hotkey = b
                     }
-                    self.save(old)?;
-                    self.rebind();
+                    self.apply(old, false)?;
                     self.redraw()
                 }
             }
@@ -472,10 +512,7 @@ impl App {
                 paste::paste(&text, &c, None)?
             }
             Msg::Insert(text) => {
-                if let Some(s) = self.settings.take() {
-                    s.window.set_visible(false)
-                }
-                self.rebind();
+                self.close_settings();
                 let mut c = self.c.clone();
                 if c.paste_mode == PasteMode::CopyOnly {
                     c.paste_mode = PasteMode::AutoPasteRestore
@@ -517,8 +554,11 @@ impl App {
             self.until = Some(Instant::now() + Duration::from_secs(2));
             return Ok(());
         }
-        #[cfg(target_os = "linux")]
-        gtk::init()?;
+        if self.cli.settings_smoke {
+            self.open(el, self.cli.tab)?;
+            self.until = Some(Instant::now() + Duration::from_millis(900));
+            return Ok(());
+        }
         let p = self.proxy.clone();
         ipc::listen(self.cli.addr.as_deref(), move |req, tx| {
             let _ = p.send_event(Msg::Request(req, tx));
@@ -574,43 +614,37 @@ impl ApplicationHandler<Msg> for App {
         }
     }
     fn window_event(&mut self, _: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
-        let busy = self.busy();
-        let Some(s) = self.settings.as_mut().filter(|s| s.window.id() == id) else {
-            return;
-        };
-        if matches!(ev, WindowEvent::CloseRequested)
-            || matches!(&ev,WindowEvent::KeyboardInput{event,..}if event.state==ElementState::Pressed&&event.logical_key==Key::Named(NamedKey::Escape))
-        {
-            self.settings = None;
-            self.rebind();
-            return;
-        }
-        if s.input.on_window_event(&s.window, &ev).repaint {
-            s.window.request_redraw()
-        }
-        if matches!(ev, WindowEvent::RedrawRequested) {
-            let old = self.c.clone();
-            let info = &self.info;
-            let view = settings::View {
-                server_error: self.server.error.as_deref(),
-                entries: &self.entries,
-                info,
-                hot_error: &self.hot_error,
-                playing: self.playing,
-                dark: self.dark,
-                keys: self.keys.as_ref(),
-                updates: &self.updates,
-                proxy: Some(&self.proxy),
-                busy,
-            };
-            if let Err(e) = s.draw(&mut self.c, view).and_then(|_| self.save(old)) {
-                self.error(e)
+        #[cfg(not(target_os = "linux"))]
+        if let Some(s) = self.settings.as_mut().filter(|s| s.window.id() == id) {
+            match ev {
+                WindowEvent::CloseRequested => self.close_settings(),
+                WindowEvent::Resized(_) => s.resize(),
+                _ => {}
             }
         }
+        #[cfg(target_os = "linux")]
+        let _ = (id, ev);
+    }
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.close_settings();
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         if self.until.is_some_and(|t| Instant::now() >= t) {
             self.until = None;
+            if self.cli.settings_smoke {
+                if let Err(e) = self
+                    .settings
+                    .as_ref()
+                    .context("settings closed")
+                    .and_then(|s| {
+                        s.screenshot(self.cli.screenshot.as_deref().context("--screenshot")?)
+                    })
+                {
+                    self.fail(el, e);
+                }
+                el.exit();
+                return;
+            }
             if self.cli.smoke {
                 el.exit();
                 return;
@@ -624,11 +658,9 @@ impl ApplicationHandler<Msg> for App {
         #[allow(unused_mut)]
         let mut flow = self.until.map_or(ControlFlow::Wait, ControlFlow::WaitUntil);
         #[cfg(target_os = "linux")]
-        if gtk::is_initialized_main_thread() {
-            while gtk::events_pending() {
-                gtk::main_iteration_do(false);
-            }
-            let tick = Instant::now() + Duration::from_millis(40);
+        if self.settings.is_some() {
+            settings::pump();
+            let tick = Instant::now() + Duration::from_millis(8);
             flow = match flow {
                 ControlFlow::WaitUntil(deadline) => ControlFlow::WaitUntil(deadline.min(tick)),
                 _ => ControlFlow::WaitUntil(tick),
@@ -702,15 +734,7 @@ fn run(console: bool) -> Result<()> {
         let args = command.iter().map(String::as_str).collect::<Vec<_>>();
         return cli::run(&args, &cli, json);
     }
-    if cli.settings_smoke {
-        return settings::smoke(
-            cli.tab,
-            cli.theme != Some(Theme::Light),
-            cli.scale.unwrap_or(2.),
-            &cli.screenshot.context("--screenshot")?,
-        );
-    }
-    if !cli.smoke {
+    if !cli.smoke && !cli.settings_smoke {
         updater::cleanup_old();
     }
     let path = Paths::new(cli.config.clone(), cli.models.clone())?.config;
@@ -719,6 +743,12 @@ fn run(console: bool) -> Result<()> {
         c.overlay.theme = theme
     }
     let mut builder = EventLoop::<Msg>::with_user_event();
+    #[cfg(windows)]
+    {
+        use winit::platform::windows::EventLoopBuilderExtWindows;
+        // Winit supplies a pointer to the MSG it is about to translate.
+        builder.with_msg_hook(|msg| hotkey::window_message(unsafe { &*msg.cast() }));
+    }
     #[cfg(target_os = "macos")]
     {
         use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};

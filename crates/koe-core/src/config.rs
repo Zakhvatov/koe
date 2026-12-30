@@ -10,13 +10,20 @@ macro_rules! choices {($name:ident:$($v:ident),*)=>{
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub enum $name {$($v),*}
 }}
-choices!(HotkeyKey: RightAlt,RightOption,RightCtrl,RightShift,CapsLock,F8,F9,F10,F11,F12,Pause,ScrollLock,Space,A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z);
+choices!(HotkeyKey:
+    LeftAlt,RightAlt,LeftOption,RightOption,LeftCtrl,RightCtrl,LeftShift,RightShift,LeftMeta,RightMeta,
+    F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,Digit0,Digit1,Digit2,Digit3,Digit4,Digit5,Digit6,Digit7,Digit8,Digit9,
+    A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z,
+    CapsLock,Space,Tab,Grave,Insert,Delete,Home,End,PageUp,PageDown,Pause,ScrollLock,Minus,Equal,
+    BracketLeft,BracketRight,Backslash,Semicolon,Quote,Comma,Period,Slash,Mouse4,Mouse5);
 choices!(Modifier:Ctrl,Alt,Shift,Meta);
 choices!(ActivationMode:Hold,Toggle);
 choices!(Theme:System,Dark,Light);
 choices!(Position:BottomCenter,TopCenter);
 choices!(PasteMode:AutoPasteRestore,AutoPasteKeepClipboard,CopyOnly);
-choices!(PolishMode:Off);
+choices!(PolishMode:PunctuationAndFillers,PunctuationOnly,Formal,Off);
+choices!(PolishModel:Qwen3_4B,Tlite21);
+choices!(PolishDevice:AutoGpu,Cpu);
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HotkeyBinding {
     pub key: HotkeyKey,
@@ -44,9 +51,32 @@ impl Default for Overlay {
     }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Polishing {
     pub enabled: bool,
     pub mode: PolishMode,
+    pub model: PolishModel,
+    pub device: PolishDevice,
+    pub idle_unload_minutes: u32,
+    pub external_enabled: bool,
+    pub external_url: String,
+    pub external_model: String,
+    pub external_api_key: String,
+}
+impl Default for Polishing {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mode: PolishMode::PunctuationAndFillers,
+            model: PolishModel::Qwen3_4B,
+            device: PolishDevice::AutoGpu,
+            idle_unload_minutes: 5,
+            external_enabled: false,
+            external_url: String::new(),
+            external_model: String::new(),
+            external_api_key: String::new(),
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -127,10 +157,7 @@ impl Default for Config {
             save_history: true,
             history_limit: 50,
             save_audio_recordings: true,
-            polishing: Polishing {
-                enabled: false,
-                mode: PolishMode::Off,
-            },
+            polishing: Polishing::default(),
         }
     }
 }
@@ -152,7 +179,7 @@ impl Paths {
             .unwrap_or_else(|| {
                 #[cfg(windows)]
                 if let Some(base) = std::env::var_os("LOCALAPPDATA") {
-                    return PathBuf::from(base).join("Koe/models");
+                    return PathBuf::from(base).join("Koe").join("models");
                 }
                 dirs.data_local_dir().join("models")
             });
@@ -223,6 +250,30 @@ impl Config {
         } else {
             self.threads
         }
+    }
+}
+#[test]
+fn legacy_and_extended_config() {
+    let mut c: Config = toml::from_str("[polishing]\nenabled=false\nmode='Off'").unwrap();
+    assert_eq!(
+        c.polishing,
+        Polishing {
+            mode: PolishMode::Off,
+            ..Default::default()
+        }
+    );
+    c.polishing.model = PolishModel::Tlite21;
+    c.polishing.device = PolishDevice::Cpu;
+    c.polishing.idle_unload_minutes = 0;
+    for key in [
+        HotkeyKey::RightOption,
+        HotkeyKey::RightAlt,
+        HotkeyKey::Mouse5,
+        HotkeyKey::LeftMeta,
+        HotkeyKey::Digit0,
+    ] {
+        c.hotkey.key = key;
+        assert_eq!(c, toml::from_str(&toml::to_string(&c).unwrap()).unwrap());
     }
 }
 #[test]

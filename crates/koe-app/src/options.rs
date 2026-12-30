@@ -4,7 +4,9 @@ use serde_json::{json, Value};
 
 const HOTKEY: &str = concat!(
     "[Ctrl+][Alt+][Shift+][Meta+]",
-    "RightAlt|RightOption|RightCtrl|RightShift|CapsLock|F8..F12|Pause|ScrollLock|Space|A..Z"
+    "LeftAlt|RightAlt|LeftOption|RightOption|LeftCtrl|RightCtrl|LeftShift|RightShift|LeftMeta|RightMeta|",
+    "F1..F12|Digit0..Digit9|A..Z|CapsLock|Space|Tab|Grave|Insert|Delete|Home|End|PageUp|PageDown|Pause|",
+    "ScrollLock|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Mouse4|Mouse5"
 );
 const KEYS: &[(&str, &str, &str)] = &[
     ("language", "string", "ru|en|uk"),
@@ -47,6 +49,23 @@ const KEYS: &[(&str, &str, &str)] = &[
     ("history_limit", "integer", "10..500"),
     ("auto_check_updates", "boolean", "true|false"),
     ("update_repo", "string", "owner/repo"),
+    ("polishing.enabled", "boolean", "true|false"),
+    (
+        "polishing.mode",
+        "string",
+        "PunctuationAndFillers|PunctuationOnly|Formal|Off",
+    ),
+    ("polishing.model", "string", "Qwen3_4B|Tlite21"),
+    ("polishing.device", "string", "AutoGpu|Cpu"),
+    ("polishing.idle_unload_minutes", "integer", "0..4294967295"),
+    ("polishing.external_enabled", "boolean", "true|false"),
+    (
+        "polishing.external_url",
+        "string",
+        "OpenAI-compatible base URL",
+    ),
+    ("polishing.external_model", "string", "model id"),
+    ("polishing.external_api_key", "string", "Bearer key"),
 ];
 pub fn keys() -> Value {
     json!(KEYS
@@ -181,6 +200,7 @@ pub fn set(c: &mut Config, k: &str, s: &str) -> Result<()> {
                 .pointer_mut(&format!("/{}", k.replace('.', "/")))
                 .context("key")? = match *ty {
                 "boolean" => json!(s.parse::<bool>()?),
+                "string" if k.starts_with("polishing.") => json!(s),
                 "integer" => {
                     let n = if k == "threads" && s == "auto" {
                         0

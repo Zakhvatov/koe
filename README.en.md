@@ -49,9 +49,9 @@ Open the [latest release](https://github.com/d0kur0/koe/releases/latest) and com
 
 **Windows.** Run the installer or extract the ZIP and open `koe.exe`. If SmartScreen blocks a verified file, choose More info → Run anyway. The installer adds `koe-ctl` to your user PATH. Open a new terminal.
 
-**Linux.** The Ubuntu 24.04 x64 build requires glibc 2.39 or later. Run `sudo apt install ./Koe-*-linux-x64.deb` or extract the archive to a writable directory and run `./koe`. Install `libxkbcommon-x11-0` and enable AppIndicator. On Wayland, bind `koe-ctl trigger toggle` to a desktop shortcut. Pasting with `wtype` requires compositor support for virtual keyboards. Otherwise use copy-only mode. Upgrade system installs with a new DEB.
+**Linux.** The Ubuntu 24.04 x64 build requires glibc 2.39 or later. Run `sudo apt install ./Koe-*-linux-x64.deb` or extract the archive to a writable directory and run `./koe`. For the archive, install `libgtk-4-1` (GTK 4.14+) and `libxkbcommon-x11-0`. The tray requires a StatusNotifierItem host. Without one, open settings with `koe-ctl ui settings`. On Wayland, bind `koe-ctl trigger toggle` to a desktop shortcut. Pasting with `wtype` requires compositor support for virtual keyboards. Otherwise use copy-only mode. Upgrade system installs with a new DEB.
 
-Choose the language, microphone and hotkey from the tray. Settings are in Russian. Wait for the first [TinyASR download](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models). For offline setup point `KOE_MODELS_DIR` at a directory containing unpacked `en-ru-uk.tzf`, `silero_vad.onnx` and `tinypar.tpar`.
+Choose the language and microphone in settings. Click the hotkey and press a combination, or press and release a single modifier. Esc cancels capture. Settings are in Russian. Wait for the first [TinyASR download](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models). For offline setup point `KOE_MODELS_DIR` at a directory containing unpacked `en-ru-uk.tzf`, `silero_vad.onnx` and `tinypar.tpar`.
 
 ## First launch on macOS
 

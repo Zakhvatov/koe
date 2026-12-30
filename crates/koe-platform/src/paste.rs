@@ -45,6 +45,8 @@ pub fn paste(text: &str, c: &Config, target: Option<usize>) -> Result<()> {
     Ok(())
 }
 #[cfg(windows)]
+pub(crate) const PASTE_INPUT: usize = 0x4b4f4501;
+#[cfg(windows)]
 fn inject() -> Result<()> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
     unsafe {
@@ -56,7 +58,7 @@ fn inject() -> Result<()> {
                     wScan: 0,
                     dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
                     time: 0,
-                    dwExtraInfo: 0,
+                    dwExtraInfo: PASTE_INPUT,
                 },
             },
         };

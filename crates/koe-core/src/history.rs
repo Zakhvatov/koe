@@ -22,6 +22,8 @@ pub struct Entry {
     pub lang: String,
     pub status: Status,
     pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub polished: bool,
     pub audio_ms: u64,
     pub finish_ms: u64,
     pub window_title: String,
@@ -122,6 +124,7 @@ impl History {
             lang: c.language.clone(),
             status: Status::Failed("Обработка прервана".into()),
             text: String::new(),
+            polished: false,
             audio_ms: pcm.len() as u64 / 16,
             finish_ms: 0,
             window_title: if c.context_window_title {
@@ -169,6 +172,7 @@ impl History {
             .iter_mut()
             .find(|e| e.id == id)
             .ok_or_else(|| anyhow::anyhow!("Запись удалена"))?;
+        e.polished = false;
         e.finish_ms = ms;
         e.lang = lang.into();
         e.status = match result {

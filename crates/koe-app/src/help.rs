@@ -173,8 +173,16 @@ fn commands() -> Vec<Value> {
             "Открыть окно",
             &[
                 ("settings", "Настройки", "settings", &[]),
+                ("dictionary", "Словарь", "dictionary", &[]),
                 ("history", "История", "history", &[]),
+                ("polishing", "Полишинг", "polishing", &[]),
             ],
+        ),
+        command(
+            "open [TAB]",
+            "Открыть settings, dictionary, history или polishing",
+            "open dictionary",
+            &[],
         ),
         command("quit", "Завершить трей", "quit", &[]),
         command("help [COMMAND]", "Справка по командам", "help record", &[]),

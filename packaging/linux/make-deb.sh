@@ -32,7 +32,7 @@ Architecture: amd64
 Maintainer: Koe contributors <d0kur0@users.noreply.github.com>
 Section: sound
 Priority: optional
-Depends: libc6 (>= $glibc), libgcc-s1, libasound2t64 | libasound2, libgtk-3-0t64 | libgtk-3-0, libayatana-appindicator3-1, libxdo3, libxkbcommon-x11-0, libfontconfig1, libxtst6
+Depends: libc6 (>= $glibc), libgcc-s1, libasound2t64 | libasound2, libgtk-4-1 (>= 4.14), libxkbcommon-x11-0, libfontconfig1, libxtst6
 Recommends: ffmpeg, wtype
 Description: Offline voice typing with TinyASR
  CPU speech recognition for Russian, English and Ukrainian with koe-ctl.

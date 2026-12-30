@@ -38,7 +38,7 @@ koe-ctl record stop --wait --timeout 30 --json
 | `record start`, `stop`, `toggle`, `cancel` | Начать, завершить, переключить или отменить запись |
 | `trigger start`, `stop`, `toggle`, `cancel`, `history` | Для сочетаний клавиш, в том числе в Wayland |
 | `pause on`, `off`, `toggle` | Приостановить или вернуть горячую клавишу |
-| `ui settings`, `ui history`, `history open` | Открыть настройки или историю |
+| `ui settings`, `ui dictionary`, `ui history`, `ui polishing` | Открыть нужную вкладку. Также доступны `open [вкладка]` и `history open` |
 | `quit` | Завершить трей |
 
 Оба варианта `stop` принимают `--wait` и `--timeout` в секундах от 1 до 86400, по умолчанию 30. С ожиданием проверьте `status`, `text`, `pasted`, `audio_ms` и `finish_ms`. Учитывайте, что результат может быть вставлен в активное окно.
@@ -52,12 +52,18 @@ koe-ctl config show --json
 koe-ctl config get language
 koe-ctl config set language ru --json
 koe-ctl config set hotkey.mode toggle
+koe-ctl config set hotkey Ctrl+Shift+Space
+koe-ctl config set history_hotkey Ctrl+Alt+H
 koe-ctl vocab add GitLab MCP --json
 koe-ctl vocab list
 koe-ctl vocab remove GitLab
 ```
 
 `config reset` возвращает значения по умолчанию, `vocab clear` очищает словарь. Команды работают без трея. Если активен тот же профиль, клиент запрашивает перечитывание данных (`reloaded`). Изменение `autostart` затрагивает ОС.
+
+В настройках нажмите на текущую клавишу и введите сочетание. Отпустите одиночный модификатор для назначения, нажмите Esc для отмены. Windows поддерживает боковые кнопки `Mouse4` и `Mouse5`. В Linux для трея нужен StatusNotifierItem, при отсутствии панели открывайте окно командой `koe-ctl ui settings`.
+
+Раздел `polishing` сохраняет настройки следующего этапа. Скачивание GGUF, запуск модели и отправка текста во внешний API ещё не подключены. Значения `polishing.mode`, `polishing.model`, `polishing.device` и остальных полей перечислены в `koe-ctl config keys --json`. Ноль в `polishing.idle_unload_minutes` отключает автовыгрузку. Ключи API хранятся в профиле. Удалите их перед публикацией вывода `config show`.
 
 ## Локальный OpenAI-compatible сервер
 
@@ -136,4 +142,4 @@ koe --smoke-overlay --theme dark --scale 2 --screenshot overlay.png
 koe --smoke-settings --tab 2 --theme light --scale 2 --screenshot history.png
 ```
 
-Вкладки 0–3 можно отрисовать без монитора. Оверлей на Linux требует дисплей или `xvfb-run -a`.
+Снимок настроек на Windows использует настоящее окно Native Shell и требует графической сессии. Номера вкладок от 0 до 3 соответствуют порядку в окне. На macOS и Linux для снимка используйте системную утилиту. Оверлей на Linux требует дисплей или `xvfb-run -a`.

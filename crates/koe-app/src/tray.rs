@@ -11,6 +11,15 @@ pub struct Tray {
     mode: TrayStatus,
 }
 impl Tray {
+    pub fn paused(&self) -> bool {
+        self.pause.is_checked()
+    }
+    pub fn pause(&self, paused: bool) {
+        self.pause.set_checked(paused);
+    }
+    pub fn updates(&self, title: &str) {
+        self.updates.set_text(title);
+    }
     pub fn new(proxy: Proxy) -> anyhow::Result<Self> {
         let menu = Menu::new();
         let status = MenuItem::new("Koe · Загрузка модели…", false, None);

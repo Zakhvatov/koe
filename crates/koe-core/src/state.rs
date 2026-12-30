@@ -5,6 +5,7 @@ pub enum Phase {
     Idle,
     Listening,
     Finishing,
+    Polishing,
     DoneFlash,
     Error,
 }

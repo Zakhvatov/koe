@@ -11,7 +11,7 @@ impl App {
         tx: &Reply,
     ) -> Result<Option<Response>> {
         use Request::*;
-        let paused = self.tray.as_ref().is_some_and(|t| t.pause.is_checked());
+        let paused = self.tray.as_ref().is_some_and(|t| t.paused());
         match req {
             Status => {
                 return Ok(Some(Response::Status {
@@ -32,11 +32,7 @@ impl App {
                     Mode::Off => false,
                     Mode::Toggle => !paused,
                 };
-                self.tray
-                    .as_ref()
-                    .context("tray")?
-                    .pause
-                    .set_checked(paused);
+                self.tray.as_ref().context("tray")?.pause(paused);
                 self.rebind();
                 return Ok(Some(Response::Paused { paused }));
             }
@@ -51,9 +47,6 @@ impl App {
                 self.c = c;
                 self.server.configure(&self.c);
                 self.dark = is_dark(&self.c);
-                if let Some(s) = &mut self.settings {
-                    s.controls.capture = None;
-                }
                 self.rebind();
                 self.status();
                 self.redraw();
@@ -88,7 +81,15 @@ impl App {
                 }
                 paste::paste(&e.text, &c, None)?
             }
-            OpenUi { tab } => self.open(el, if tab == Tab::Settings { 0 } else { 2 })?,
+            OpenUi { tab } => self.open(
+                el,
+                match tab {
+                    Tab::Settings => 0,
+                    Tab::Dictionary => 1,
+                    Tab::History => 2,
+                    Tab::Polishing => 3,
+                },
+            )?,
             Quit => {
                 ensure!(self.updates.progress.is_none(), "update in progress");
                 self.event(el, Msg::Menu("quit".into()))?;

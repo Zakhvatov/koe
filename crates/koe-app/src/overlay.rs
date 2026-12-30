@@ -489,6 +489,37 @@ impl Pill {
                 }
                 return p;
             }
+            if s.phase == Phase::Polishing {
+                // The bundled faces have no ✦ (U+2726). Render it at the pill's DPI.
+                let accent = if dark { 0x7c6ef6 } else { 0x5b4ce0 };
+                let (cx, cy) = (x + 24., y + 21.);
+                let mut star = PathBuilder::new();
+                star.move_to(cx, cy - 7.);
+                star.quad_to(cx + 1., cy - 1., cx + 7., cy);
+                star.quad_to(cx + 1., cy + 1., cx, cy + 7.);
+                star.quad_to(cx - 1., cy + 1., cx - 7., cy);
+                star.quad_to(cx - 1., cy - 1., cx, cy - 7.);
+                star.close();
+                let mut paint = Paint::default();
+                paint.set_color_rgba8((accent >> 16) as _, (accent >> 8) as _, accent as _, 255);
+                p.fill_path(
+                    &star.finish().unwrap(),
+                    &paint,
+                    FillRule::Winding,
+                    Transform::from_scale(self.scale, self.scale),
+                    None,
+                );
+                self.label(
+                    &mut p,
+                    "Полировка…",
+                    l + 37,
+                    top + 11,
+                    accent,
+                    false,
+                    w as i32 - 55,
+                );
+                return p;
+            }
             let green = if dark { 0x63e2ac } else { 0x087952 };
             let col = if s.phase == Phase::Error {
                 0xf45c63

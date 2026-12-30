@@ -61,6 +61,33 @@ fn config_and_vocab() {
     );
 }
 #[test]
+fn polishing_and_extended_keys() {
+    let tmp = tempfile::tempdir().unwrap();
+    let call = |args: &[&str]| run(&tmp, args, true);
+    for (name, value) in [
+        ("hotkey", "Ctrl+Mouse4"),
+        ("history_hotkey", "LeftShift"),
+        ("polishing.mode", "Formal"),
+        ("polishing.model", "Tlite21"),
+        ("polishing.device", "Cpu"),
+        ("polishing.external_model", "test-model"),
+    ] {
+        call(&["config", "set", name, value]);
+        assert_eq!(call(&["config", "get", name])["value"], value);
+    }
+    call(&["config", "set", "polishing.idle_unload_minutes", "0"]);
+    assert_eq!(
+        call(&["config", "show"])["config"]["polishing"]["idle_unload_minutes"],
+        0
+    );
+    for (name, value) in [
+        ("polishing.mode", "Inconsistent"),
+        ("polishing.idle_unload_minutes", "4294967296"),
+    ] {
+        run(&tmp, &["config", "set", name, value], false);
+    }
+}
+#[test]
 fn transcribe_history() {
     let tmp = tempfile::tempdir().unwrap();
     let call = |args: &[&str]| run(&tmp, args, true);

@@ -48,7 +48,9 @@ pub enum Mode {
 #[serde(rename_all = "snake_case")]
 pub enum Tab {
     Settings,
+    Dictionary,
     History,
+    Polishing,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "cmd", rename_all = "snake_case")]

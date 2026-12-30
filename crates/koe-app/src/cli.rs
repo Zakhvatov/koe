@@ -126,7 +126,18 @@ fn execute(args: &[&str], cli: &Cli) -> Result<Value> {
                 },
             })
         }
-        ["ui", "settings"] => return live(OpenUi { tab: Tab::Settings }),
+        ["open"] | ["ui" | "open", "settings"] => return live(OpenUi { tab: Tab::Settings }),
+        ["ui" | "open", "dictionary"] => {
+            return live(OpenUi {
+                tab: Tab::Dictionary,
+            })
+        }
+        ["ui" | "open", "polishing"] => {
+            return live(OpenUi {
+                tab: Tab::Polishing,
+            })
+        }
+        ["open", "history"] => return live(OpenUi { tab: Tab::History }),
         ["ui" | "trigger", "history"] => return live(OpenUi { tab: Tab::History }),
         ["history", "open"] => return live(OpenUi { tab: Tab::History }),
         ["trigger" | "record", "start"] => return live(RecordStart),

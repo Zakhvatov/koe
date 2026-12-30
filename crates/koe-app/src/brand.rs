@@ -23,7 +23,7 @@ fn rgba(pixmap: &Pixmap) -> Vec<u8> {
         .collect()
 }
 
-pub fn tray_icon(status: TrayStatus) -> tray_icon::Icon {
+pub fn tray_pixels(status: TrayStatus) -> Vec<u8> {
     let mut logo = LOGO.clone();
     let color = match status {
         TrayStatus::Idle => None,
@@ -44,21 +44,17 @@ pub fn tray_icon(status: TrayStatus) -> tray_icon::Icon {
             );
         }
     }
-    tray_icon::Icon::from_rgba(rgba(&logo), logo.width(), logo.height()).expect("Koe tray icon")
+    rgba(&logo)
 }
 
+#[cfg(not(target_os = "linux"))]
+pub fn tray_icon(status: TrayStatus) -> tray_icon::Icon {
+    tray_icon::Icon::from_rgba(tray_pixels(status), LOGO.width(), LOGO.height())
+        .expect("Koe tray icon")
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn window_icon() -> winit::window::Icon {
     winit::window::Icon::from_rgba(rgba(&LOGO), LOGO.width(), LOGO.height())
         .expect("Koe window icon")
-}
-
-pub fn settings_texture(ctx: &egui::Context) -> egui::TextureHandle {
-    ctx.load_texture(
-        "Koe logo",
-        egui::ColorImage::from_rgba_premultiplied(
-            [LOGO.width() as usize, LOGO.height() as usize],
-            LOGO.data(),
-        ),
-        egui::TextureOptions::LINEAR,
-    )
 }
